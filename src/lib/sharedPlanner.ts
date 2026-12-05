@@ -5,6 +5,7 @@
  * shared_planner_* RPCs (supabase/migrations/20261111120000_shared_planners.sql).
  */
 import { supabase } from "@/lib/supabase";
+import type { PlannerCopy } from "@/lib/plannerCopy";
 import type { AcademicInfo, CustomHoliday, PlannerData, PlannerNote, PlannerWeekIcon, PlannerWeekStrike, Semester } from "@/types";
 
 export type SharedRole = "owner" | "editor" | "viewer";
@@ -119,6 +120,8 @@ export async function createSharedPlanner(args: {
   academic: Pick<AcademicInfo, "universitySlug" | "universityName">;
   includeUniversityHolidays: boolean;
   purpose?: "workspace";
+  /** starting content when the planner is a copy of an existing one */
+  copy?: PlannerCopy;
 }): Promise<string> {
   const { semester } = args;
   const snapshot: SharedSemester = {
@@ -129,14 +132,17 @@ export async function createSharedPlanner(args: {
     finalsWeeks: semester.finalsWeeks,
     includeUniversityHolidays: args.includeUniversityHolidays,
     purpose: args.purpose,
+    // A copy shows the same holidays as its source.
+    ...(args.copy && semester.dismissedHolidays?.length ? { dismissedHolidays: semester.dismissedHolidays } : {}),
+    ...(args.copy && semester.customHolidays?.length ? { customHolidays: semester.customHolidays } : {}),
   };
   const { data, error } = await supabase.rpc("shared_planner_create", {
     p_title: args.title.trim().slice(0, 60),
     p_display_name: args.displayName.trim().slice(0, 40),
     p_semester: snapshot,
     p_academic: { universitySlug: args.academic.universitySlug ?? null, universityName: args.academic.universityName ?? "" },
-    p_marks: {},
-    p_items: [],
+    p_marks: args.copy?.marks ?? {},
+    p_items: args.copy?.items ?? [],
   });
   fail(error);
   return data as string;

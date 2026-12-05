@@ -21,6 +21,7 @@ import {
   listSharedPlanners, removeSharedMember, setSharedRole, setSharedWeekMark, sharedGroupMates, sharedInviteToken,
   updateSharedItem, type GroupMate, type SharedPlanner, type SharedPlannerSummary,
 } from "@/lib/sharedPlanner";
+import { copyOwnPlanner, copySharedPlanner } from "@/lib/plannerCopy";
 import type { PlannerData, PlannerNote, Semester } from "@/types";
 import { exportPlannerPdf, type PdfWeek } from "@/lib/plannerPdf";
 import { openPlannerRoom, plannerItemEditingTarget, type PlannerEditorSignal, type PlannerRoom } from "@/lib/plannerRoom";
@@ -460,7 +461,7 @@ export function SharedPlannerView({ purpose }: { purpose?: "workspace" } = {}) {
         : <p role="status">{t(directoryUnavailable ? "social_offline" : selected || !directoryReady ? "social_loading" : "workspaceProjectsEmpty")}</p>)
         : selected ? (source ? <Planner key={selected} source={source} pdfRef={pdfRef} /> : <div className="h-40" />) : <Planner pdfRef={pdfRef} />}
 
-      <CreateModal open={createOpen} purpose={purpose} onClose={() => setCreateOpen(false)}
+      <CreateModal open={createOpen} purpose={purpose} planners={purpose ? [] : list} current={selected} onClose={() => setCreateOpen(false)}
         onCreated={(id) => { setCreateOpen(false); choose(id); void loadList(); }} />
       {shared && (
         <ShareModal open={shareOpen} onClose={() => setShareOpen(false)} planner={shared}
@@ -473,21 +474,49 @@ export function SharedPlannerView({ purpose }: { purpose?: "workspace" } = {}) {
   );
 }
 
-function CreateModal({ open, purpose, onClose, onCreated }: { open: boolean; purpose?: "workspace"; onClose: () => void; onCreated: (id: string) => void }) {
+/** How a new shared planner starts: empty, empty with the university's holidays, or a copy. */
+type StartingContent = "empty" | "holidays" | "copy";
+/** The planner a copy is made from: the student's own (MINE) or a shared planner's id. */
+const MINE = "mine";
+
+function CreateModal({ open, purpose, planners = [], current = null, onClose, onCreated }: {
+  open: boolean; purpose?: "workspace"; planners?: SharedPlannerSummary[]; current?: string | null;
+  onClose: () => void; onCreated: (id: string) => void;
+}) {
   const { t } = useT();
-  const { semester, academic, profileName } = useStore();
+  const { semester, academic, profileName, courses, planner } = useStore();
   const [name, setName] = useState("");
-  const [includeUniversityHolidays, setIncludeUniversityHolidays] = useState(false);
+  const [start, setStart] = useState<StartingContent>("empty");
+  const [from, setFrom] = useState(MINE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  useEffect(() => { if (open) { setName(purpose ? "" : semester.name || ""); setIncludeUniversityHolidays(false); setError(false); } }, [open, purpose, semester.name]);
+  useEffect(() => {
+    if (!open) return;
+    setName(purpose ? "" : semester.name || ""); setStart("empty"); setError(false);
+    // A copy starts from the planner being viewed.
+    setFrom(current && planners.some((p) => p.id === current) ? current : MINE);
+  }, [open, purpose, semester.name, current, planners]);
 
   const submit = async () => {
     const title = name.trim();
     if (!title || busy) return;
     setBusy(true); setError(false);
     try {
-      const id = await createSharedPlanner({ title, displayName: profileName || title, semester, academic, includeUniversityHolidays, purpose });
+      const displayName = profileName || title;
+      let id: string;
+      if (start !== "copy") {
+        id = await createSharedPlanner({ title, displayName, semester, academic, includeUniversityHolidays: start === "holidays", purpose });
+      } else if (from === MINE) {
+        // The own planner always shows the university's holidays, so its copy does too.
+        const copy = copyOwnPlanner({ semester, courses, planner });
+        id = await createSharedPlanner({ title, displayName, semester, academic, includeUniversityHolidays: true, copy });
+      } else {
+        const source = await getSharedPlanner(from);
+        if (!source) throw new Error("unavailable");
+        const copy = copySharedPlanner({ semester: source.semester, planner: source.planner });
+        id = await createSharedPlanner({ title, displayName, semester: source.semester, academic: source.academic,
+          includeUniversityHolidays: source.semester.includeUniversityHolidays !== false, copy });
+      }
       onCreated(id);
     } catch { setError(true); }
     finally { setBusy(false); }
@@ -505,15 +534,26 @@ function CreateModal({ open, purpose, onClose, onCreated }: { open: boolean; pur
         </label>
         {!purpose && <fieldset className="grid gap-2">
           <legend className="mb-2 text-xs font-medium">{t("sharedStartingContent")}</legend>
-          {[false, true].map(include => (
-            <label key={String(include)} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm"
-              style={{ borderColor: include === includeUniversityHolidays ? "var(--color-primary)" : "var(--color-border)" }}>
-              <input type="radio" name="shared-holidays" checked={include === includeUniversityHolidays}
-                onChange={() => setIncludeUniversityHolidays(include)} />
-              {t(include ? "sharedWithHolidays" : "sharedEmpty")}
+          {(["empty", "holidays", "copy"] as const).map(option => (
+            <label key={option} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm"
+              style={{ borderColor: option === start ? "var(--color-primary)" : "var(--color-border)" }}>
+              <input type="radio" name="shared-start" checked={option === start} onChange={() => setStart(option)} />
+              {t(option === "copy" ? "sharedCopyExisting" : option === "holidays" ? "sharedWithHolidays" : "sharedEmpty")}
             </label>
           ))}
         </fieldset>}
+        {!purpose && start === "copy" && (
+          <label className="flex flex-col gap-1.5 text-xs" style={{ color: "var(--color-muted)" }}>
+            {t("sharedCopyFrom")}
+            <select value={from} onChange={(e) => setFrom(e.target.value)}
+              className="min-h-11 min-w-0 rounded-xl border px-3 py-2 text-sm outline-none focus:border-[var(--color-primary)]"
+              style={{ borderColor: "var(--color-border)", background: "var(--color-surface)", color: "var(--color-ink)" }}>
+              <option value={MINE}>{t("sharedMyPlanner")}</option>
+              {planners.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </select>
+            <span>{t(from === MINE ? "sharedCopyMineHint" : "sharedCopySharedHint")}</span>
+          </label>
+        )}
         {error && <p className="text-xs" style={{ color: "var(--color-danger)" }}>{t("sharedFailed")}</p>}
         <div className="flex justify-end">
           <InteractionButton type="submit" disabled={busy || !name.trim()} className="haven-btn rounded-xl px-5 py-2 text-sm font-medium disabled:opacity-60">
