@@ -27,6 +27,7 @@ import { selectedRewardMotion } from "@/lib/rewardMotions";
 import { useStore } from "@/store";
 import { useT } from "@/i18n";
 import { NOTES_ENABLED, POMODORO_ENABLED } from "@/lib/featureFlags";
+import { SCHOLAR_CHECKOUT_ENABLED, SCHOLAR_CHECKOUT_PREVIEW } from "@/lib/premium";
 import { StudyReturnBar } from "./study/StudyReturnBar";
 import type { TranslationKey } from "@/i18n/translations/en";
 
@@ -57,7 +58,8 @@ function isActive(pathname: string, href: string) {
 }
 
 const ACCOUNT: NavItem[] = [
-  { href: "/premium", labelKey: "subscriptionPaidTitle", icon: GraduationCap },
+  // Haven Scholar stays out of the public menu until its launch.
+  ...(SCHOLAR_CHECKOUT_ENABLED || SCHOLAR_CHECKOUT_PREVIEW ? [{ href: "/premium", labelKey: "subscriptionPaidTitle" as TranslationKey, icon: GraduationCap }] : []),
   { href: "/settings", labelKey: "nav_settings", icon: Settings },
 ];
 
