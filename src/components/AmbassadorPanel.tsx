@@ -10,6 +10,7 @@ import { InteractionButton } from "@/components/motion/Interaction";
 import { useId, useState } from "react";
 import { Crown, Copy, Check, Share2, ChevronDown, Paintbrush, PawPrint } from "@/components/motion/icons";
 import { SITE_URL } from "@/lib/supabase";
+import { logEvent } from "@/lib/db";
 import { canUseReferralReward, referralUnlockHint } from "@/lib/referralRewards";
 import { referralInviteUrl } from "@/lib/referralInvite";
 import { useStore } from "@/store";
@@ -134,6 +135,7 @@ export default function AmbassadorPanel() {
     if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
+      void logEvent("referral_code_copied");
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -145,7 +147,7 @@ export default function AmbassadorPanel() {
     if (!code) return;
     const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> };
     if (nav.share) {
-      try { await nav.share({ text: shareText }); return; } catch { /* cancelled */ }
+      try { await nav.share({ text: shareText }); void logEvent("referral_code_shared"); return; } catch { /* cancelled */ }
     }
     copyCode();
   };
@@ -163,7 +165,7 @@ export default function AmbassadorPanel() {
       <CollapseBody open={programFold.open}>
       <Card padding="p-5 sm:p-8" className="haven-stagger">
         {/* Code + share */}
-        <div className="rounded-2xl border p-4 mb-6" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-alt, var(--color-primary-soft))" }}>
+        <div data-tour="referral-code" className="rounded-2xl border p-4 mb-6" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-alt, var(--color-primary-soft))" }}>
           <div className="text-xs mb-1.5" style={{ color: "var(--color-muted)" }}>
             {ar ? "رمز الإحالة" : "Referral code"}
           </div>
@@ -204,16 +206,16 @@ export default function AmbassadorPanel() {
         <h3 className="text-sm font-semibold mb-2" style={{ color: "var(--color-ink)" }}>
           {ar ? "سلّم المكافآت" : "Reward ladder"}
         </h3>
-        <ol className={styles.ladder}>
+        <ol data-tour="referral-ladder" className={styles.ladder}>
           {AMBASSADOR_RUNGS.map(rung => <RewardRung key={rung.count} rung={rung} lang={lang} />)}
         </ol>
-        <p className={styles.note}>
+        <p data-tour="referral-rule" className={styles.note}>
           {ar
-            ? "تُحتسب كل دعوة عند تفاعل صديقك مع Haven، وتُفتح المكافآت بحسب عدد الدعوات المحتسبة."
-            : "Each referral counts once your friend engages with Haven; rewards unlock by the number of counted referrals."}
+            ? "تُحتسب الدعوة بعد أن يؤكد صديقك بريده الإلكتروني، ويضيف مقررًا، ويفتح Haven في ثلاثة أيام مختلفة خلال أول أربعة عشر يومًا من تسجيله. ويُحتسب بحد أقصى ثلاث دعوات في الأسبوع، وتُفتح المكافآت بحسب عدد الدعوات المحتسبة."
+            : "A referral counts after your friend confirms their email, adds a course, and opens Haven on three different days within 14 days of signing up. Up to three referrals count per week, and rewards unlock by the number of counted referrals."}
         </p>
 
-        <div className={styles.controls}>
+        <div data-tour="referral-rewards" className={styles.controls}>
           <InteractionButton type="button" className={styles.controlHeading} style={{ width: "100%", minHeight: 44, color: "var(--color-ink)", fontSize: 14, fontWeight: 600 }}
             aria-expanded={customizing} aria-controls="ambassador-customization" onClick={() => setCustomizing(v => !v)}>
             {ar ? "تخصيص Havi ورفاقه" : "Customize Havi and companions"}

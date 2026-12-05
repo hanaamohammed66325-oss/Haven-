@@ -63,7 +63,9 @@ export default function HaviCompanion({ kind = "fox", size = 42, corner = "left"
       const r = c.getBoundingClientRect();
       return r.width > 140 && r.width <= innerWidth * .97 && r.height > 60;
     };
-    const inView = c => { const r = c.getBoundingClientRect(); return r.top >= height + 8 && r.top < innerHeight - 40 && r.right > 8 && r.left < innerWidth - 8; };
+    // In the Study workspace the card's own pane is the screen it must fit in.
+    const paneOf = c => c?.closest?.("[data-workspace-scroller]")?.getBoundingClientRect() || null;
+    const inView = c => { const r = c.getBoundingClientRect(), p = paneOf(c); return r.top >= height + 8 && r.top < innerHeight - 40 && r.right > 8 && r.left < innerWidth - 8 && (!p || (r.top >= p.top + height + 8 && r.top < p.bottom - 40 && r.left >= p.left && r.right <= p.right)); };
     const cardPool = () => discoverCompanionCards(document, c => liveCard(c) && inView(c));
     const cards = () => cardPool().filter(c => laneFor(c.getBoundingClientRect()));
     const context = card => companionContext({ role: card?.dataset.haviRole, path: location.pathname, nearDue: Array.from(document.querySelectorAll('[data-havi-near-due="true"]')).some(c => liveCard(c) && inView(c)) });
@@ -115,6 +117,10 @@ export default function HaviCompanion({ kind = "fox", size = 42, corner = "left"
       const bounds = { left: Math.round(left), right: Math.round(left) + width, top: Math.round(top), bottom: Math.round(top) + height };
       if ([haviBounds(), coordinated ? null : VISIBLE[other]].some(b => b && separation(bounds, b) < 12)) { pauseClock(now); if (PLAY.card) PLAY.blockedAt ??= now; hide(); return false; }
       box.style.left = bounds.left + "px"; box.style.top = bounds.top - hitOffset + "px"; box.style.opacity = "1";
+      // Cut whatever part of him leaves his card's pane (it scrolled under a header).
+      const pane = paneOf(state.card), cut = pane ? [pane.top - bounds.top + hitOffset, bounds.left + box.offsetWidth - pane.right, bounds.top - hitOffset + box.offsetHeight - pane.bottom, pane.left - bounds.left].map(v => Math.max(0, Math.ceil(v))) : [0, 0, 0, 0];
+      const clipPath = cut.some(Boolean) ? `inset(${cut.join("px ")}px)` : "";
+      if (box.style.clipPath !== clipPath) box.style.clipPath = clipPath;
       box.dataset.haviMotion = mode; box.dataset.haviTop = String(bounds.top);
       const interactive = clip === null && !reduce;
       box.style.pointerEvents = interactive ? "auto" : "none"; box.tabIndex = interactive ? 0 : -1;
@@ -369,13 +375,16 @@ export default function HaviCompanion({ kind = "fox", size = 42, corner = "left"
       const r = state.card.getBoundingClientRect(), lane = laneFor(r, lastFrame?.card === state.card ? r.left + lastFrame.offset : null);
       if (!inView(state.card) || !lane) { pauseClock(now); motion.pause(now); hide(); return; }
       hideProp();
-      const airborne = lastFrame?.card === state.card && lastFrame.a.top < r.top - height + ground - 1;
-      if (reduce || (activity === "sleep" && now >= state.manualUntil && !airborne)) {
+      // A sleeping behavior clock can stay paused while its visible spring settles.
+      motion.resume(now);
+      const emerging = (state.pausedAt ?? now) - state.started < 1600;
+      const airborne = lastFrame?.card === state.card && lastFrame.topOffset < -height + ground - 1;
+      if (reduce || (activity === "sleep" && now >= state.manualUntil && !airborne && !emerging)) {
         pauseClock(now);
-        const left = lastFrame?.card === state.card ? Math.max(lane.left, Math.min(lane.right - width, r.left + lastFrame.offset)) : at(lane, .5);
+        const left = lastFrame?.card === state.card ? Math.max(lane.left, Math.min(lane.right - width, r.left + lastFrame.offset)) : at(lane, reduce ? .5 : state.dir > 0 ? state.band[0] : state.band[1]);
         render({ left, ...companionIdle(reduce ? 0 : now / 1000, activity === "sleep" || lastFrame?.a.pose === "curl"), faceLeft: lastFrame?.a.faceLeft ?? corner === "right" }, r, activity === "sleep" ? "nap" : "watch", now); return;
       }
-      resumeClock(now); motion.resume(now);
+      resumeClock(now);
       const elapsed = now - state.started;
       if (elapsed >= 4200 + state.dwell + 650 && motion.settled()) {
         const next = liveCard(state.next) ? state.next : pick();

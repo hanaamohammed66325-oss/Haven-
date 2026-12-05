@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { hasSeenWhatsNew, CURRENT_WHATS_NEW_VERSION, whatsNewVersion, type WhatsNewSeen } from "@/lib/whatsNew";
+import { usePathname } from "next/navigation";
+import { hasSeenWhatsNew, CURRENT_WHATS_NEW_VERSION, whatsNewCanOpenAt, whatsNewVersion, type WhatsNewSeen } from "@/lib/whatsNew";
 import { useGroupStudyEnabled } from "./useGroupStudyEnabled";
 
 const EVENT = "haven-whatsnew-dismissed";
@@ -16,6 +17,7 @@ export function deferWhatsNew(account: string, version = CURRENT_WHATS_NEW_VERSI
 /** Postponing the journey releases setup dialogs without acknowledging unread pages. */
 export function useWhatsNewReady(account: string | null | undefined, seen: WhatsNewSeen): boolean {
   const version = whatsNewVersion(useGroupStudyEnabled());
+  const pathname = usePathname();
   const [deferred, setDeferred] = useState<string | null>(null);
   useEffect(() => {
     setDeferred(account && whatsNewDeferred(account, version) ? key(account, version) : null);
@@ -23,5 +25,5 @@ export function useWhatsNewReady(account: string | null | undefined, seen: Whats
     window.addEventListener(EVENT, onDismiss);
     return () => window.removeEventListener(EVENT, onDismiss);
   }, [account, version]);
-  return hasSeenWhatsNew(seen, version) || !!account && deferred === key(account, version);
+  return !whatsNewCanOpenAt(version, pathname) || hasSeenWhatsNew(seen, version) || !!account && deferred === key(account, version);
 }

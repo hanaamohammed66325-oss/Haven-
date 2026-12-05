@@ -1,4 +1,5 @@
 "use client";
+import { publicAppOrigin } from "@/lib/native/platform";
 
 // Group study: the owner's invite link, shared with the phone's share sheet
 // (WhatsApp, Telegram, ...) or copied. Used in the invite window (after
@@ -13,12 +14,13 @@ import { MotionModal } from "@/components/motion/MotionModal";
 import { Press } from "@/components/motion/Press";
 import { Swap } from "@/components/motion/Swap";
 import { EXIT } from "@/components/motion/springs";
-import { resetStudyInvite, studyInviteToken } from "@/lib/study/client";
+import { FriendInvitePicker } from "@/components/FriendInvitePicker";
+import { inviteStudyFriend, resetStudyInvite, studyInviteToken } from "@/lib/study/client";
 import { joinPath } from "@/lib/study/inviteLink";
 
 /** The link members open to join (the /join page). */
 export function inviteUrl(token: string): string {
-  return `${window.location.origin}${joinPath(token)}`;
+  return `${publicAppOrigin()}${joinPath(token)}`;
 }
 
 export function InvitePanel({ groupId, groupName, renewable = false }: { groupId: string; groupName: string; renewable?: boolean }) {
@@ -82,6 +84,7 @@ export function InvitePanel({ groupId, groupName, renewable = false }: { groupId
       </div>
       {renewable && <p className="text-xs" style={muted}>{t("study_resetLinkHint")}</p>}
       {failed && <p role="alert" className="text-xs">{t("study_errNetwork")} <Press lift="none" className="underline" onClick={load}>{t("study_retry")}</Press></p>}
+      {link && <FriendInvitePicker key={groupId} action="invite" onChoose={id => inviteStudyFriend(groupId, id)} />}
       <AnimatePresence initial={false}>
         {link && <motion.p key={link} className="break-all text-xs" dir="ltr" style={muted} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: EXIT }}>{link}</motion.p>}
       </AnimatePresence>

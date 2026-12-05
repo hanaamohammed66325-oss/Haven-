@@ -76,10 +76,10 @@ const GOLDEN = 2.399963229728653;
 const TAU = Math.PI * 2;
 
 // a stable random number per grid cell (so any tile paints the same cell alike)
-const hash2 = (x: number, y: number, k: number) => hash(x * 12.9898 + y * 78.233 + k * 37.719);
+export const hash2 = (x: number, y: number, k: number) => hash(x * 12.9898 + y * 78.233 + k * 37.719);
 const hashStr = (s: string) => hashString(s) % 9973;
 // small deterministic PRNG (mulberry32) so a student's world is the same each visit
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -209,19 +209,19 @@ const KOI: Array<[string, string]> = [
 const BUTTERFLIES = ["#f2a65a", "#e88bb5", "#f2d94e"];
 const PLAIN: GrovePadSpec = { key: "__general", color: null, species: 0, flower: 0 };
 
-type TreeKind = "round" | "pine" | "blossom" | "bush" | "grove";
+export type TreeKind = "round" | "pine" | "blossom" | "bush" | "grove";
 const KIND_SEED: Record<TreeKind, number> = { round: 11, pine: 23, blossom: 37, bush: 41, grove: 53 };
-type Pt = [number, number];
-type Box = [number, number, number, number]; // x0, y0, x1, y1
+export type Pt = [number, number];
+export type Box = [number, number, number, number]; // x0, y0, x1, y1
 // `sp`: its sprite per level of detail, looked up once
-interface Pad { x: number; y: number; r: number; spec: GrovePadSpec; bug: boolean; seed: number; sp?: Sprite[] }
+export interface Pad { x: number; y: number; r: number; spec: GrovePadSpec; bug: boolean; seed: number; sp?: Sprite[] }
 // `tint`: blooms on a bush, or the leaves of a grove tree (its subject's colour)
 // `z`: how tall it stands, in camera-altitude units (how far it leans out)
-interface Tree { x: number; y: number; r: number; kind: TreeKind; v: number; tint: string | null; z: number; sp?: Sprite[] }
+export interface Tree { x: number; y: number; r: number; kind: TreeKind; v: number; tint: string | null; z: number; sp?: Sprite[] }
 interface Koi { cx: number; cy: number; ax: number; ay: number; sp: number; ph: number; len: number; body: string; patch: string; seed: number }
 interface Ripple { x: number; y: number; t0: number }
 interface Tile { c: HTMLCanvasElement; used: number; bytes: number }
-interface Sprite { c: HTMLCanvasElement; size: number; rb: number }
+export interface Sprite { c: HTMLCanvasElement; size: number; rb: number }
 
 const padRadius = (w: number, h: number) => clamp(Math.min(w, h) * 0.048, 22, 34);
 const homeRadius = (padR: number) => Math.max(28, padR * 1.3);
@@ -248,7 +248,7 @@ export function lakeRadii(w: number, h: number, count: number, lakeScale = 1): {
 }
 
 // A polyline (the path, the stream) with chunk boxes for quick distance checks.
-class Poly {
+export class Poly {
   readonly pts: Pt[];
   readonly box: Box;
   private chunks: Array<[number, number, number, number, number]> = [];
@@ -306,58 +306,63 @@ export class LakeWorld {
   /** Only this subject's pads stand out (the others fade), or null for all. */
   filterKey: string | null = null;
 
-  private inp!: LakeInput;
-  private pal: Pal = DAY;
-  private rx = 0;
-  private ry = 0;
-  private padR = 30;
-  private homeR = 40;
-  private band = 0; // beach width
-  private meadow = 0; // open meadow ring between the beach and the forest
-  private E = 0; // world half-extent
-  private s0 = S0; // ground scale at the top of the dive
-  private cx = 0; // content half-extents (the camera stays over these)
-  private cy = 0;
-  private shoreN = 180;
-  private shorePaths = new Map<number, Path2D>();
-  private pads: Pad[] = [];
-  private trees: Tree[] = []; // sorted by y (drawn back to front)
-  private groveSig = "";
-  private path = new Poly([[0, 0], [0, 1]]);
-  private stream = new Poly([[0, 0], [0, 1]]);
-  private clearings: Array<[number, number, number]> = [];
-  private dock = { y0: 0, y1: 0, w: 0 };
-  private lanterns: Pt[] = [];
-  private rocks: Array<[number, number, number]> = [];
-  private reeds: Array<[number, number, number]> = [];
-  private flowers: Array<[number, number, number, number]> = []; // x, y, colour, seed
-  private pebbles: Array<[number, number, number]> = []; // x, y, seed
-  private bedStones: Array<[number, number, number]> = [];
-  private bedPlants: Array<[number, number, number]> = [];
-  private pathStones: Array<[number, number, number]> = [];
-  private koi: Koi[] = [];
-  private glints: Array<[number, number, number]> = [];
-  private dashes: Array<[number, number, number]> = [];
-  private flutters = 3; // butterflies
-  private fireflies = 26;
-  private cloudShadows: Array<[number, number, number]> = []; // x0, y, speed
-  private ripples: Ripple[] = [];
-  private reactUntil = 0;
+  protected inp!: LakeInput;
+  protected pal: Pal = DAY;
+  protected rx = 0;
+  protected ry = 0;
+  protected padR = 30;
+  protected homeR = 40;
+  protected band = 0; // beach width
+  protected meadow = 0; // open meadow ring between the beach and the forest
+  protected E = 0; // world half-extent
+  protected s0 = S0; // ground scale at the top of the dive
+  protected cx = 0; // content half-extents (the camera stays over these)
+  protected cy = 0;
+  protected shoreN = 180;
+  protected shorePaths = new Map<number, Path2D>();
+  protected pads: Pad[] = [];
+  protected trees: Tree[] = []; // sorted by y (drawn back to front)
+  protected groveSig = "";
+  protected path = new Poly([[0, 0], [0, 1]]);
+  protected stream = new Poly([[0, 0], [0, 1]]);
+  protected clearings: Array<[number, number, number]> = [];
+  protected dock = { y0: 0, y1: 0, w: 0 };
+  protected lanterns: Pt[] = [];
+  protected rocks: Array<[number, number, number]> = [];
+  protected reeds: Array<[number, number, number]> = [];
+  protected flowers: Array<[number, number, number, number]> = []; // x, y, colour, seed
+  protected pebbles: Array<[number, number, number]> = []; // x, y, seed
+  protected bedStones: Array<[number, number, number]> = [];
+  protected bedPlants: Array<[number, number, number]> = [];
+  protected pathStones: Array<[number, number, number]> = [];
+  protected koi: Koi[] = [];
+  protected glints: Array<[number, number, number]> = [];
+  protected dashes: Array<[number, number, number]> = [];
+  protected flutters = 3; // butterflies
+  protected fireflies = 26;
+  protected cloudShadows: Array<[number, number, number]> = []; // x0, y, speed
+  protected ripples: Ripple[] = [];
+  protected reactUntil = 0;
   // ground tiles
-  private ts0 = 1; // device px per world unit at level of detail 0
-  private tiles = new Map<string, Tile>();
-  private tileBytes = 0;
-  private tileBudget = 0;
-  private frameNo = 0;
-  private wishes: Camera[] = [];
-  private wishFirst = false;
-  private groundSig = "";
-  private base?: HTMLCanvasElement;
-  private sprites = new Map<string, Sprite>();
-  private cloudShadow?: HTMLCanvasElement;
+  protected ts0 = 1; // device px per world unit at level of detail 0
+  protected tiles = new Map<string, Tile>();
+  protected tileBytes = 0;
+  protected tileBudget = 0;
+  protected frameNo = 0;
+  protected wishes: Camera[] = [];
+  protected wishFirst = false;
+  protected groundSig = "";
+  protected base?: HTMLCanvasElement;
+  protected sprites = new Map<string, Sprite>();
+  protected cloudShadow?: HTMLCanvasElement;
 
   get night(): boolean {
     return this.pal.night;
+  }
+
+  /** The world's colours for a time of day (another world brings its own). */
+  protected palette(tod: TimeOfDay): Pal {
+    return lakePalette(tod);
   }
 
   /** How long the dive lasts: a little longer when it starts higher up. */
@@ -382,7 +387,7 @@ export class LakeWorld {
 
   build(inp: LakeInput): void {
     this.inp = inp;
-    this.pal = lakePalette(inp.tod);
+    this.pal = this.palette(inp.tod);
     this.ts0 = Math.min(inp.dpr, Math.sqrt(SCREEN_PX / (inp.w * inp.h)));
     for (const s of this.sprites.values()) release(s.c);
     this.sprites.clear();
@@ -491,15 +496,15 @@ export class LakeWorld {
   }
 
   // ── Geometry ──────────────────────────────────────────────────────────────
-  private shoreK(a: number): number {
+  protected shoreK(a: number): number {
     return 1 + 0.06 * Math.sin(3 * a + 1.3) + 0.04 * Math.sin(5 * a + 0.4) + 0.022 * Math.sin(8 * a + 2.1);
   }
-  private shorePoint(a: number, out = 0): Pt {
+  protected shorePoint(a: number, out = 0): Pt {
     const k = this.shoreK(a);
     return [Math.cos(a) * (this.rx * k + out), Math.sin(a) * (this.ry * k + out)];
   }
   /** The shoreline pushed out (or in, if negative) by `out`; cached. */
-  private shoreAt(out: number): Path2D {
+  protected shoreAt(out: number): Path2D {
     const key = Math.round(out * 100);
     let p = this.shorePaths.get(key);
     if (!p) {
@@ -515,18 +520,18 @@ export class LakeWorld {
     }
     return p;
   }
-  private lakeBox(out: number): Box {
+  protected lakeBox(out: number): Box {
     const ex = this.rx * 1.13 + out;
     const ey = this.ry * 1.13 + out;
     return [-ex, -ey, ex, ey];
   }
   /** 0 at the centre, 1 on the shoreline, > 1 on land. */
-  private lakeR(x: number, y: number): number {
+  protected lakeR(x: number, y: number): number {
     const a = Math.atan2(y / this.ry, x / this.rx);
     return Math.hypot(x / this.rx, y / this.ry) / this.shoreK(a);
   }
   /** Rough distance from the shoreline (negative inside the water). */
-  private shoreDist(x: number, y: number): number {
+  protected shoreDist(x: number, y: number): number {
     const a = Math.atan2(y / this.ry, x / this.rx);
     const k = this.shoreK(a);
     const rad = Math.hypot(Math.cos(a) * this.rx * k, Math.sin(a) * this.ry * k);
@@ -534,14 +539,16 @@ export class LakeWorld {
   }
 
   // ── Layout: where everything goes (deterministic) ─────────────────────────
-  private layout(): void {
+  protected layout(): void {
     const { w, h, count, padSpecs } = this.inp;
     const n = clamp(Math.round(count), 0, MAX_PADS);
     const padR = padRadius(w, h);
     this.padR = padR;
     this.homeR = homeRadius(padR);
 
-    const { rx, ry } = lakeRadii(w, h, n, this.inp.lakeScale ?? 1);
+    const base = lakeRadii(w, h, n, this.inp.lakeScale ?? 1);
+    const rx = base.rx;
+    const ry = base.ry;
     this.rx = rx;
     this.ry = ry;
     const room = padR * 2.3; // centre-to-centre room per pad
@@ -809,7 +816,7 @@ export class LakeWorld {
   // SESSIONS_PER_TREE sessions, planted along the shore in rows. The groves are
   // spread evenly round the lake (skipping the dock and the stream), in the order
   // the subjects were first studied, and a grove grows along the shore.
-  private layoutGroves(n: number): { trees: Tree[]; rows: number } {
+  protected layoutGroves(n: number): { trees: Tree[]; rows: number } {
     const groves = groveList(this.inp.padSpecs, n);
     this.groveSig = groves.map((gr) => `${gr.key}:${gr.trees}`).join(",");
     if (!groves.length) return { trees: [], rows: 0 };
@@ -892,13 +899,13 @@ export class LakeWorld {
   }
 
   // ── Ground tiles ──────────────────────────────────────────────────────────
-  private lodFor(s: number): number {
+  protected lodFor(s: number): number {
     return clamp(Math.floor(Math.log2(this.ts0 / (s * this.inp.dpr * 0.85))), 0, MAX_LOD);
   }
-  private tileSpan(lod: number): number {
+  protected tileSpan(lod: number): number {
     return TILE_PX / (this.ts0 / 2 ** lod); // world units per tile
   }
-  private viewBox(cam: Camera, pad = 0): Box {
+  protected viewBox(cam: Camera, pad = 0): Box {
     const { w, h } = this.inp;
     const c = Math.abs(Math.cos(cam.rot));
     const s = Math.abs(Math.sin(cam.rot));
@@ -907,7 +914,7 @@ export class LakeWorld {
     return [cam.x - hx, cam.y - hy, cam.x + hx, cam.y + hy];
   }
   /** The tiles covering a camera's view at a level of detail, centre first. */
-  private tilesFor(cam: Camera, lod: number, pad = 0): Array<[number, number, number]> {
+  protected tilesFor(cam: Camera, lod: number, pad = 0): Array<[number, number, number]> {
     const span = this.tileSpan(lod);
     const [x0, y0, x1, y1] = this.viewBox(cam, pad);
     const out: Array<[number, number, number]> = [];
@@ -917,7 +924,7 @@ export class LakeWorld {
     return out.sort((a, b) => d(a) - d(b));
   }
 
-  private paintTiles(cam: Camera, lod: number, budgetMs: number): void {
+  protected paintTiles(cam: Camera, lod: number, budgetMs: number): void {
     const view = this.tilesFor(cam, lod);
     const wish = this.wishes.flatMap((c) => this.tilesFor(c, this.lodFor(c.s)));
     const ring = this.tilesFor(cam, lod, this.tileSpan(lod) * 0.5);
@@ -948,7 +955,7 @@ export class LakeWorld {
     }
   }
 
-  private paintTile(lod: number, tx: number, ty: number): HTMLCanvasElement {
+  protected paintTile(lod: number, tx: number, ty: number): HTMLCanvasElement {
     const sc = this.ts0 / 2 ** lod;
     const span = TILE_PX / sc;
     const b = BLEED / sc;
@@ -960,13 +967,13 @@ export class LakeWorld {
     return c;
   }
 
-  private dropTiles(): void {
+  protected dropTiles(): void {
     for (const t of this.tiles.values()) release(t.c);
     this.tiles.clear();
     this.tileBytes = 0;
   }
 
-  private paintBase(): void {
+  protected paintBase(): void {
     release(this.base);
     const side = 2 * this.E;
     const bs = Math.min(0.6, BASE_MAX / side);
@@ -978,7 +985,7 @@ export class LakeWorld {
 
   /** The ground of the view: tiles, falling back to a coarser or finer tile,
    *  or the low-resolution base, while a tile is still being painted. */
-  private drawGround(ctx: CanvasRenderingContext2D, cam: Camera, lod: number): void {
+  protected drawGround(ctx: CanvasRenderingContext2D, cam: Camera, lod: number): void {
     const draw = (l: number, tx: number, ty: number, t: Tile) => {
       const span = this.tileSpan(l);
       const b = BLEED / (this.ts0 / 2 ** l);
@@ -1026,7 +1033,7 @@ export class LakeWorld {
   }
 
   /** True when the rectangle is all deep water (no shallow band to paint). */
-  private deepInside(x0: number, y0: number, x1: number, y1: number): boolean {
+  protected deepInside(x0: number, y0: number, x1: number, y1: number): boolean {
     const lim = -(this.band * 4.6);
     const xm = (x0 + x1) / 2;
     const ym = (y0 + y1) / 2;
@@ -1036,7 +1043,7 @@ export class LakeWorld {
     return true;
   }
 
-  private paintGround(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, lod: number) {
+  protected paintGround(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, lod: number) {
     const p = this.pal;
     const fine = lod <= 1;
     const mid = lod <= 3;
@@ -1307,7 +1314,7 @@ export class LakeWorld {
     ctx.fill();
   }
 
-  private paintDock(ctx: CanvasRenderingContext2D) {
+  protected paintDock(ctx: CanvasRenderingContext2D) {
     const p = this.pal;
     const { y0, y1, w: dw } = this.dock;
     const endW = dw * 1.7;
@@ -1372,7 +1379,7 @@ export class LakeWorld {
     this.paintBoat(ctx, bx, by, dw);
   }
 
-  private paintBoat(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  protected paintBoat(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
     const p = this.pal;
     const L = s * 2.1;
     const W = s * 0.9;
@@ -1409,7 +1416,7 @@ export class LakeWorld {
   }
 
   // ── Sprites (one per look and level of detail) ────────────────────────────
-  private sprite(key: string, rb: number, size: number, lod: number, paint: (g: CanvasRenderingContext2D) => void): Sprite {
+  protected sprite(key: string, rb: number, size: number, lod: number, paint: (g: CanvasRenderingContext2D) => void): Sprite {
     let sp = this.sprites.get(key);
     if (!sp) {
       const sc = this.ts0 / 2 ** lod;
@@ -1422,7 +1429,7 @@ export class LakeWorld {
     return sp;
   }
 
-  private padSprite(spec: GrovePadSpec, bug: boolean, lod: number): Sprite {
+  protected padSprite(spec: GrovePadSpec, bug: boolean, lod: number): Sprite {
     const rb = this.padR * 1.16;
     const night = this.pal.night;
     return this.sprite(`p|${spec.species}|${spec.flower}|${spec.color}|${bug ? 1 : 0}|${lod}`, rb, Math.ceil(rb * 3), lod, (g) => {
@@ -1433,7 +1440,7 @@ export class LakeWorld {
     });
   }
 
-  private homeSprite(lod: number): Sprite {
+  protected homeSprite(lod: number): Sprite {
     const r = this.homeR;
     const night = this.pal.night;
     return this.sprite(`home|${lod}`, r, Math.ceil(r * 3), lod, (g) => {
@@ -1442,7 +1449,7 @@ export class LakeWorld {
     });
   }
 
-  private treeSprite(t: Tree, lod: number): Sprite {
+  protected treeSprite(t: Tree, lod: number): Sprite {
     const rb = t.kind === "bush" ? 20 : 40;
     const p = this.pal;
     const detail = lod <= 2;
@@ -1516,7 +1523,7 @@ export class LakeWorld {
     ctx.globalAlpha = 1;
   }
 
-  private drawWater(ctx: CanvasRenderingContext2D, t: number, now: number, v: Box) {
+  protected drawWater(ctx: CanvasRenderingContext2D, t: number, now: number, v: Box) {
     const p = this.pal;
     const inV = (x: number, y: number, m: number) => x > v[0] - m && x < v[2] + m && y > v[1] - m && y < v[3] + m;
     // ripples where the student tapped
@@ -1633,7 +1640,7 @@ export class LakeWorld {
     ctx.globalAlpha = 1;
   }
 
-  private drawPads(ctx: CanvasRenderingContext2D, t: number, cam: Camera, v: Box, lod: number) {
+  protected drawPads(ctx: CanvasRenderingContext2D, t: number, cam: Camera, v: Box, lod: number) {
     const m = this.padR * 2;
     const still = cam.s < 0.3; // too far away to see them bob
     const fk = this.filterKey;
@@ -1655,7 +1662,7 @@ export class LakeWorld {
     ctx.globalAlpha = 1;
   }
 
-  private drawHome(ctx: CanvasRenderingContext2D, now: number, showHavi: boolean, lod: number, cosmetics: readonly string[]) {
+  protected drawHome(ctx: CanvasRenderingContext2D, now: number, showHavi: boolean, lod: number, cosmetics: readonly string[]) {
     if (this.inp.hideHomePad) return;
     const { c, size } = this.homeSprite(lod);
     ctx.drawImage(c, -size / 2, -size / 2, size, size);
@@ -1667,7 +1674,7 @@ export class LakeWorld {
 
   // The trees stand up from the ground: each leans out from the middle of the
   // view as if seen by a real camera (taller trees more), and sways in the wind.
-  private drawTrees(ctx: CanvasRenderingContext2D, t: number, cam: Camera, v: Box, lod: number, rm: boolean) {
+  protected drawTrees(ctx: CanvasRenderingContext2D, t: number, cam: Camera, v: Box, lod: number, rm: boolean) {
     const m = this.padR * 3;
     const list = this.trees;
     // trees are sorted by y: find the first one in view
@@ -1710,7 +1717,7 @@ export class LakeWorld {
     ctx.restore();
   }
 
-  private drawAir(ctx: CanvasRenderingContext2D, t: number, rm: boolean, cam: Camera, v: Box) {
+  protected drawAir(ctx: CanvasRenderingContext2D, t: number, rm: boolean, cam: Camera, v: Box) {
     const p = this.pal;
     const tick = t / 66;
     const inV = (x: number, y: number, m: number) => x > v[0] - m && x < v[2] + m && y > v[1] - m && y < v[3] + m;
@@ -1756,7 +1763,7 @@ export class LakeWorld {
     }
   }
 
-  private drawCloudShadows(ctx: CanvasRenderingContext2D, t: number, v: Box) {
+  protected drawCloudShadows(ctx: CanvasRenderingContext2D, t: number, v: Box) {
     const sp = this.cloudShadow;
     if (!sp) return;
     const size = Math.max(this.inp.w, this.inp.h) * 0.6;
@@ -1772,7 +1779,7 @@ export class LakeWorld {
     ctx.globalCompositeOperation = "source-over";
   }
 
-  private drawBirds(ctx: CanvasRenderingContext2D, t: number, cam: Camera) {
+  protected drawBirds(ctx: CanvasRenderingContext2D, t: number, cam: Camera) {
     const PERIOD = 17000;
     const FLIGHT = 7000;
     const cyc = Math.floor(t / PERIOD);
@@ -1801,7 +1808,7 @@ export class LakeWorld {
   }
 
   // From high up, a soft pulsing ring shows where Havi is.
-  private drawHaviMarker(ctx: CanvasRenderingContext2D, cam: Camera, t: number) {
+  protected drawHaviMarker(ctx: CanvasRenderingContext2D, cam: Camera, t: number) {
     const a = smooth(0.5, 0.3, cam.s);
     if (a <= 0.01) return;
     const { w, h, dpr } = this.inp;
@@ -2014,14 +2021,14 @@ function cloudShadowSprite(): HTMLCanvasElement {
 
 // ── Small drawing helpers ────────────────────────────────────────────────────
 // Dims a pad sprite for the night so its cream outline doesn't glow on dark water.
-function nightShade(g: CanvasRenderingContext2D, size: number) {
+export function nightShade(g: CanvasRenderingContext2D, size: number) {
   g.globalCompositeOperation = "source-atop";
   g.fillStyle = "rgba(8,26,34,0.34)";
   g.fillRect(-size / 2, -size / 2, size, size);
   g.globalCompositeOperation = "source-over";
 }
 
-function strokePoly(ctx: CanvasRenderingContext2D, pts: Pt[], color: string, width: number) {
+export function strokePoly(ctx: CanvasRenderingContext2D, pts: Pt[], color: string, width: number) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.lineCap = "round";

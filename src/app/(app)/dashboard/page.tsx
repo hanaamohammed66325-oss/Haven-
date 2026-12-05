@@ -1,6 +1,7 @@
 "use client";
 import { heldPreviousGpa } from "@/lib/gpaSystem";
 import { GpaPriorReview } from "@/components/GpaPriorReview";
+import { FriendsDashboardCard } from "@/components/workspaceHub/FriendsDashboardCard";
 import { InteractionButton, InteractionLink } from "@/components/motion/Interaction";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -235,7 +236,7 @@ export default function DashboardPage() {
 
       {/* ── Gamification strip ─────────────────────────────────── */}
       <div
-        className="haven-fade-up grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-10"
+        className="haven-fade-up grid grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))] gap-4 mb-10"
         style={{ animationDelay: "0.06s" }}
       >
         {/* Check-in card (free) */}
@@ -309,7 +310,7 @@ export default function DashboardPage() {
         </Card>
 
         {/* XP / Level card (premium-gated) */}
-        <Card padding="p-5" className="flex items-center gap-4 sm:col-span-2 xl:col-span-1">
+        <Card padding="p-5" className="flex items-center gap-4">
           {isPremium ? (() => {
             const lvl = getLevel(displayXp);
             const next = getNextLevel(displayXp);
@@ -369,6 +370,8 @@ export default function DashboardPage() {
         </Card>
       </div>
 
+      <FriendsDashboardCard />
+
       {/* ── Challenges card (premium) ──────────────────────── */}
       {isPremium && holidayCalendarReady && dailyChallenges.length > 0 && (
         <ChallengesCard
@@ -420,7 +423,8 @@ export default function DashboardPage() {
               </div>
 
               {/* GPA — live Semester / Cumulative modes, hidden by default */}
-              <div className="relative flex flex-col items-center justify-center gap-3 p-8">
+              {/* Top padding clears the corner calculator button so the mode toggle never touches it. */}
+              <div data-haven-widget="gpa" data-widget-visible={revealGpa} className="relative flex flex-col items-center justify-center gap-3 px-8 pb-8 pt-12">
                 {/* Cumulative GPA calculator trigger (one-time modal) */}
                 <InteractionButton
                   type="button"
@@ -674,6 +678,7 @@ export default function DashboardPage() {
             data-havi-role="upcoming"
             data-havi-near-due={hasNearDue ? "true" : "false"}
             data-tour="dash-upcoming"
+            data-haven-widget="dashboard"
           >
             <h2 className="font-display text-lg mb-6" style={{ color: "var(--color-ink)" }}>
               {t("upcoming")}
@@ -1049,6 +1054,7 @@ function ChallengesCard({ daily, weekly }: { daily: ChallengeItem[]; weekly: Cha
       padding="p-5"
       className="haven-fade-up mb-10"
       style={{ animationDelay: "0.08s" }}
+      data-tour="dash-challenges"
     >
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">

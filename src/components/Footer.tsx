@@ -35,7 +35,7 @@ export function Footer() {
           {LINKS.map((l, idx) => (
             <span key={l.href}>
               {idx > 0 && <span className="mx-1.5 opacity-60">·</span>}
-              <Link href={l.href} className="transition-colors hover:underline hover:text-[color:var(--color-ink)]">
+              <Link href={l.href} className="inline-block whitespace-nowrap transition-colors hover:underline hover:text-[color:var(--color-ink)]">
                 {lang === "ar" ? l.ar : l.en}
               </Link>
             </span>

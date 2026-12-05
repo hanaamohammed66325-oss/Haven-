@@ -172,12 +172,14 @@ export function Timetable() {
           screens the row scrolls. Grid flow follows dir, so RTL mirrors. */}
       <div className="overflow-x-auto pb-2 -mx-1 px-1">
         <div
+          data-haven-widget="timetable"
           className="grid gap-4"
           style={{ gridTemplateColumns: "repeat(7, minmax(220px, 1fr))" }}
         >
         {byDay.map(({ day, entries }) => (
           <div
             key={day}
+            data-haven-widget={day === new Date().getDay() ? "lectures" : undefined}
             className="rounded-2xl border p-4"
             style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
           >

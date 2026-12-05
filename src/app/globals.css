@@ -2,6 +2,31 @@
 @source not "../../public/notes-handwriting";
 @source not "../../public/notes-fonts";
 
+/* Split screen (Hanaa, 2026-11-11): a page inside a Study workspace split pane lays
+   out for the pane's own width, not the whole screen, so every page (and every
+   future page) gets its phone or tablet layout when its pane is that narrow.
+   Outside a split pane the breakpoints read the screen exactly as before. */
+@custom-variant sm {
+  @media (width >= 40rem) { &:where(:not([data-split-page] *)) { @slot; } }
+  @container haven-split (width >= 40rem) { @slot; }
+}
+@custom-variant md {
+  @media (width >= 48rem) { &:where(:not([data-split-page] *)) { @slot; } }
+  @container haven-split (width >= 48rem) { @slot; }
+}
+@custom-variant lg {
+  @media (width >= 64rem) { &:where(:not([data-split-page] *)) { @slot; } }
+  @container haven-split (width >= 64rem) { @slot; }
+}
+@custom-variant xl {
+  @media (width >= 80rem) { &:where(:not([data-split-page] *)) { @slot; } }
+  @container haven-split (width >= 80rem) { @slot; }
+}
+@custom-variant 2xl {
+  @media (width >= 96rem) { &:where(:not([data-split-page] *)) { @slot; } }
+  @container haven-split (width >= 96rem) { @slot; }
+}
+
 @theme {
   --color-primary: #477680;
   --color-primary-dark: #365a62;
@@ -114,39 +139,17 @@ html[lang="ar"] .font-display {
 }
 
 
-/* ---- Glass sidebar ---- */
+/* ---- Sidebar ---- */
 .haven-sidebar {
+  position: relative;
   color: #fff;
-  /* deep-teal glass: translucent theme colour + backdrop blur */
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 24%),
-    color-mix(in srgb, var(--color-sidebar) 72%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(125%);
-  backdrop-filter: blur(18px) saturate(125%);
+    var(--color-sidebar);
   border-inline-end: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 0 60px rgba(15, 58, 64, 0.32),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition: background 0.45s ease;
-}
-/* Fallback when backdrop-filter is unsupported — stay fully opaque & readable */
-@supports not (
-  (backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))
-) {
-  .haven-sidebar {
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 26%),
-      var(--color-sidebar);
-  }
-}
-/* Respect users who prefer less transparency */
-@media (prefers-reduced-transparency: reduce) {
-  .haven-sidebar {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 26%),
-      var(--color-sidebar);
-  }
 }
 
 /* ---- Premium upsell card (follows the active theme) ----
@@ -178,12 +181,24 @@ html[lang="ar"] .font-display {
 
 /* ---- Mobile responsive + safe-area helpers (Part B) ---- */
 /* ---- Main content column ---- */
+.haven-app-shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+}
+
 /* Hook on the <main> element. Adds horizontal safe-area padding so that, in the
    installed PWA on a notched phone held in landscape, content never slides under
    the notch / rounded corners. On desktop and non-notched devices every inset is
    0px, so this is a no-op there and desktop layout is unchanged. */
 .haven-main {
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+.haven-main { --haven-content-top: 0px; }
+/* The first interactive surface owns the inset and paints behind it. */
+@media (min-width: 1024px) {
+  .haven-main { --haven-content-top: env(safe-area-inset-top, 0px); }
+  .haven-page-content { margin-block-start: var(--haven-content-top); }
 }
 
 /* ---- Mobile top bar (shown < lg only) ---- */
@@ -193,14 +208,9 @@ html[lang="ar"] .font-display {
 .haven-topbar {
   min-height: 56px;
   padding-top: env(safe-area-inset-top, 0px);
-  background: color-mix(in srgb, var(--color-canvas) 85%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
-  backdrop-filter: blur(14px) saturate(120%);
+  background: var(--color-canvas);
   border-bottom: 1px solid var(--color-border);
   transition: background 0.45s ease, border-color 0.45s ease;
-}
-@supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) {
-  .haven-topbar { background: var(--color-canvas); }
 }
 
 /* Mobile nav drawer panel: fills its height and respects top/bottom insets so
@@ -722,3 +732,14 @@ html[data-theme="mono"] {
 html:is([data-theme="aurora"], [data-theme="coral"], [data-theme="ambassador"]) .haven-sidebar { isolation: isolate; }
 html:is([data-theme="aurora"], [data-theme="coral"], [data-theme="ambassador"]) .haven-sidebar > :not(.haven-reward-motion) { position: relative; z-index: 1; }
 html:is([data-theme="aurora"], [data-theme="coral"], [data-theme="ambassador"]) .haven-drawer { position: relative; }
+
+/* App tour: the menu sits above the tour's dim layer, its pages softly lit to show they can be picked. */
+/* A fixed shell would trap the menu under the dim (fixed always starts its own layer); absolute keeps the same box. */
+html[data-tour-active] .haven-app-shell { position: absolute; }
+html[data-tour-active] .haven-sidebar:not(.haven-drawer) { position: relative; z-index: 10002; }
+html[data-tour-active] .haven-topbar { z-index: 10002; }
+html[data-tour-active] .haven-nav-drawer { z-index: 10005; }
+html[data-tour-active] .haven-sidebar [data-tour-nav] svg,
+html[data-tour-active] [data-tour-menu] svg { color: var(--color-brass); animation: tour-nav-glow 2.4s ease-in-out infinite; }
+@keyframes tour-nav-glow { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { html[data-tour-active] .haven-sidebar [data-tour-nav] svg, html[data-tour-active] [data-tour-menu] svg { animation: none; } }

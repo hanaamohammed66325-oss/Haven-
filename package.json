@@ -13,6 +13,9 @@
     "prebuild": "node scripts/prepare-notes-assets.mjs"
   },
   "dependencies": {
+    "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5",
+    "@capacitor/share": "8.0.3",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.2",
     "@tailwindcss/postcss": "^4.3.1",

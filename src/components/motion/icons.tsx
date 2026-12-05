@@ -78,6 +78,7 @@ export const RefreshCw = animatedIcon(Lucide.RefreshCw, "quiet");
 export const RotateCcw = animatedIcon(Lucide.RotateCcw, "quiet");
 export const ScrollText = animatedIcon(Lucide.ScrollText, "quiet");
 export const Send = animatedIcon(Lucide.Send, "quiet");
+export const Shapes = animatedIcon(Lucide.Shapes, "grid");
 export const Settings = animatedIcon(Lucide.Settings, "turn");
 export const Settings2 = animatedIcon(Lucide.Settings2, "turn");
 export const Share2 = animatedIcon(Lucide.Share2, "quiet");

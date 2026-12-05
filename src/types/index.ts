@@ -24,6 +24,9 @@ export const COMPANION_KINDS = ["fox", "tiger"] as const;
 export type CompanionKind = (typeof COMPANION_KINDS)[number];
 export const isCompanionKind = (v: unknown): v is CompanionKind => (COMPANION_KINDS as readonly unknown[]).includes(v);
 
+/** Visual world selected for the Pomodoro scene. */
+export type PomodoroBiome = "lake" | "mushroom";
+
 export type ComponentType = "quiz" | "midterm" | "final" | "project" | "assignment";
 export type WeightUnit = "percent" | "points";
 
@@ -548,6 +551,8 @@ export interface PomodoroSettings {
   soundEnabled: boolean;
   autoStartBreaks: boolean;
   autoStartFocus: boolean;
+  /** The active Pomodoro world; missing legacy values fall back to the lake. */
+  biome?: PomodoroBiome;
   /** per-course chosen bloom colour (courseId → hex). Overrides the course's own
    *  colour in the pond; absent = the course colour, else a hashed fallback. */
   padColors?: Record<string, string>;

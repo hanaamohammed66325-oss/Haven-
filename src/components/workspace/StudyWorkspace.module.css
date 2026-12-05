@@ -1,0 +1,58 @@
+.workspace{--workspace-border:color-mix(in srgb,var(--color-ink) 12%,transparent);position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;background:var(--color-canvas);color:var(--color-ink)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:5px 18px;border-bottom:1px solid var(--workspace-border);background:color-mix(in srgb,var(--color-surface) 84%,var(--color-canvas));flex-shrink:0;z-index:20}
+.bar[data-compact]{display:contents}.bar[data-compact]>.identity{display:none}.bar[data-compact]>.actions{display:contents}
+.bar:not([data-compact]){padding-block-start:calc(5px + var(--haven-content-top,0px));min-height:calc(54px + var(--haven-content-top,0px))}
+.bar[data-compact] .returnButton{position:absolute;inset-inline-end:14px;bottom:64px;z-index:30;box-shadow:0 5px 24px #00000012}
+.identity,.actions,.paneTitle{display:flex;align-items:center;min-width:0;gap:9px}
+.identity{font-size:11px;font-weight:600;letter-spacing:.035em;color:var(--color-muted)}
+.mark{display:grid;place-items:center;color:var(--color-primary);width:28px;height:28px;border:1px solid var(--workspace-border);border-radius:9px;background:var(--color-surface)}
+.actions{gap:4px;flex-shrink:0}.iconButton,.splitButton{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;gap:8px;min-width:40px;min-height:40px;padding:8px;border:1px solid transparent;border-radius:11px;color:inherit;background:transparent;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease;font:inherit;font-size:12px}
+.iconButton:hover,.splitButton:hover{background:color-mix(in srgb,var(--color-primary) 9%,var(--color-surface));border-color:var(--workspace-border)}
+.iconButton:active,.splitButton:active{transform:scale(.96)}.iconButton:disabled{opacity:.35;cursor:default}
+.splitButton{padding-inline:13px;border-color:var(--workspace-border);background:var(--color-surface);font-weight:600;box-shadow:0 2px 5px #00000003}
+.workspace button:focus-visible,.workspace select:focus-visible,.separator:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+.grid{position:relative;flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
+.workspace[data-split]>.grid{--haven-content-top:0px}
+.pane{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;grid-area:1/1;position:relative}
+.pane[hidden],.separator[hidden]{display:none!important}
+.pageContent{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;position:relative;container-type:inline-size;container-name:haven-page}
+/* In a split the page answers to its pane width (globals.css breakpoint variants). */
+.pageContent[data-split-page]{container-name:haven-page haven-split}
+.notesContent{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size;container-name:haven-notes-pane}
+.paneHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;min-height:45px;padding:2px 10px 2px 16px;border-bottom:1px solid var(--workspace-border);background:color-mix(in srgb,var(--color-surface) 88%,var(--color-canvas));font-size:12px;font-weight:600}
+.paneTitle{gap:8px}.paneTitle svg{color:var(--color-primary)}
+.pagePicker{position:relative;display:flex;align-items:center;min-width:0;max-width:80%}.pagePicker select{appearance:none;background:transparent;border:0;color:inherit;font:inherit;padding:9px 5px;padding-inline-end:25px;max-width:100%;cursor:pointer}.pagePicker svg{position:absolute;inset-inline-end:5px;pointer-events:none;color:var(--color-muted)}
+.workspace[data-split] .grid[data-axis=columns]{grid-template-columns:minmax(0,var(--workspace-first,50fr)) 10px minmax(0,var(--workspace-last,50fr));grid-template-rows:minmax(0,1fr)}
+.workspace[data-split] .grid[data-axis=rows]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,var(--workspace-first,50fr)) 10px minmax(0,var(--workspace-last,50fr))}
+.workspace[data-split] .grid[data-axis=columns]>.pagePane{grid-area:1/1}.workspace[data-split] .grid[data-axis=columns]>.notesPane{grid-area:1/3}
+.workspace[data-split] .grid[data-axis=columns][data-swapped]>.pagePane{grid-area:1/3}.workspace[data-split] .grid[data-axis=columns][data-swapped]>.notesPane{grid-area:1/1}
+.workspace[data-split] .grid[data-axis=rows]>.pagePane{grid-area:1/1}.workspace[data-split] .grid[data-axis=rows]>.notesPane{grid-area:3/1}
+.workspace[data-split] .grid[data-axis=rows][data-swapped]>.pagePane{grid-area:3/1}.workspace[data-split] .grid[data-axis=rows][data-swapped]>.notesPane{grid-area:1/1}
+.separator{display:grid;place-items:center;touch-action:none;cursor:col-resize;background:color-mix(in srgb,var(--color-primary) 5%,var(--color-canvas));color:color-mix(in srgb,var(--color-ink) 28%,transparent);transition:background .16s ease,color .16s ease;z-index:12;position:relative}
+.separator::before{content:'';position:absolute;inset:-1px -6px;z-index:-1}.separator:hover,.separator:focus-visible,.grid[data-resizing]>.separator{background:color-mix(in srgb,var(--color-primary) 16%,var(--color-canvas));color:var(--color-primary)}
+.grid[data-axis=columns]>.separator{grid-area:1/2}.grid[data-axis=rows]>.separator{grid-area:2/1;cursor:row-resize}.grid[data-axis=rows]>.separator::before{inset:-6px -1px}
+.grid[data-resizing]{user-select:none;-webkit-user-select:none}.grid[data-resizing]>.pane{pointer-events:none}
+.workspace[data-split] .grid[data-expanded]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.workspace[data-split] .grid[data-expanded]>.pane{grid-area:1/1}
+.loading{display:flex;align-items:center;justify-content:center;gap:10px;flex:1;font-size:13px;color:var(--color-muted)}
+.returnButton{display:inline-flex;align-items:center;gap:8px;padding:6px 11px;min-height:38px;max-width:240px;border:1px solid color-mix(in srgb,var(--color-primary) 22%,transparent);border-radius:12px;background:color-mix(in srgb,var(--color-primary) 8%,var(--color-surface));color:var(--color-ink);font-size:12px;cursor:pointer;white-space:nowrap;animation:arrive .2s ease-out backwards}
+.returnButton strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:600}.returnButton span{overflow:hidden;text-overflow:ellipsis}.returnButton svg{flex-shrink:0;color:var(--color-primary)}
+.pageContent:has([data-pomodoro-page]),.pageContent:has([data-study-room]){display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
+.workspace[data-split] .pane{contain:layout paint;isolation:isolate}
+.workspace[data-split] [data-workspace-scene]{min-height:0!important;height:100%}
+.workspace[data-split] .notesContent :global([data-note-editor-fullscreen]){position:absolute!important;height:100%!important}
+@container (max-width:680px){.pageContent :global([data-pomodoro-hud]){flex-wrap:wrap}.pageContent :global([data-pomodoro-actions]){gap:4px;padding:0}.pageContent :global([data-pomodoro-actions]) button{padding-inline:10px}}
+@container haven-page (max-width:700px){.pageContent [class~="sm:grid-cols-2"],.pageContent [class~="md:grid-cols-2"],.pageContent [class~="lg:grid-cols-2"],.pageContent [class~="lg:grid-cols-3"],.pageContent [class~="xl:grid-cols-3"],.pageContent [class~="xl:grid-cols-4"]{grid-template-columns:minmax(0,1fr)}.pageContent [class~="md:px-10"]{padding-inline:20px}.pageContent [class~="md:pt-12"]{padding-top:24px}}
+@media(max-width:640px){.bar{padding-inline:8px;gap:6px;min-height:50px}.identity>span:last-child{display:none}.actions{gap:1px}.splitButton{padding-inline:10px}.returnButton{max-width:190px}.returnButton>span{max-width:90px}.paneHeader{padding-inline:10px}.bar .iconButton{min-width:38px}}
+@media(prefers-reduced-motion:reduce){.workspace button,.separator{transition:none!important;animation:none!important}}
+@keyframes arrive{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+/* True black Notes (Hanaa, 2026-11-11/12): while Notes is on screen in true black,
+   all the workspace chrome above the panes turns black (bar, both pane headers,
+   divider, and the phone top bar above it); page content keeps its own theme. */
+.notesPane:has([data-notes-appearance=black])>.paneHeader,
+.workspace:has(.notesPane:not([hidden]) [data-notes-appearance=black])>.bar,
+.workspace:has(.notesPane:not([hidden]) [data-notes-appearance=black]) .pagePane>.paneHeader,
+:global(.haven-main):has(.notesPane:not([hidden]) [data-notes-appearance=black])>:global(.haven-topbar){--color-ink:#f2f2f2;--color-muted:#a3a3a3;--color-surface:#111;--color-canvas:#000;--workspace-border:#1f1f1f;background:#000;color:#f2f2f2;border-color:#1f1f1f}
+.workspace:has(.notesPane:not([hidden]) [data-notes-appearance=black]) .separator{background:#000;color:#4a4a4a}
+:global(.haven-main):has(.notesPane:not([hidden]) [data-notes-appearance=black])>:global(.haven-topbar){backdrop-filter:none;-webkit-backdrop-filter:none}
+:global(.haven-main):has(.notesPane:not([hidden]) [data-notes-appearance=black]){background:#000}

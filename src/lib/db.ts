@@ -15,6 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import { supabase, sessionUserId } from "./supabase";
+import { tourIsActive } from "./tour/state";
 import { latestSync } from "./latestSync";
 import { toISODate } from "./dates";
 import { createAbsenceSync, type AbsenceAlertRow } from "./absenceSync";
@@ -39,6 +40,8 @@ async function currentUserId(): Promise<string> {
  * activity feed (admin_user_activity UNIONs public.user_events).
  */
 export async function logEvent(event: string, meta: Record<string, unknown> = {}, expectedUserId?: string): Promise<void> {
+  // What the tour does on the page never reaches the student's activity feed.
+  if (tourIsActive() && !event.startsWith("tour_")) return;
   try {
     const uid = await sessionUserId();
     if (!uid || (expectedUserId && uid !== expectedUserId)) return;

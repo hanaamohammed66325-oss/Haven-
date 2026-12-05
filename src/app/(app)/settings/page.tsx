@@ -163,7 +163,7 @@ export default function SettingsPage() {
   usePageTitle("nav_settings");
   const router = useRouter();
   const store = useStore();
-  const { hydrated, language, accountId, setLanguage, theme, setTheme, semester, setSemester, resetData, haviName, setHaviName, attendanceEnabled, setAttendanceEnabled, universityPolicy } = store;
+  const { hydrated, language, accountId, setLanguage, theme, setTheme, semester, setSemester, haviName, setHaviName, attendanceEnabled, setAttendanceEnabled, universityPolicy } = store;
   const notes = notesCopy(language);
   const [newNotebookDirection, setNewNotebookDirection] = useState<NoteScrollDirection>('vertical');
   const [ruleOpen, setRuleOpen] = useState(false);
@@ -567,8 +567,8 @@ export default function SettingsPage() {
       {/* Data */}
       <Section id="data" title={t("sectionData")} anchor="set-data">
         <div className="divide-y" style={divider}>
-          <div className="flex items-center justify-between gap-4 py-3 first:pt-0">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3 first:pt-0">
+            <div className="min-w-0 flex-1 basis-48">
               <div className="text-sm font-medium" style={{ color: "var(--color-ink)" }}>{t("demoTitle")}</div>
               <div className="text-xs mt-0.5" style={{ color: "var(--color-muted)" }}>{t("demoDesc")}</div>
             </div>
@@ -587,7 +587,7 @@ export default function SettingsPage() {
 
       {/* Contact us — same channels as the /contact page (single source in
           @/lib/contact, which decides which channels are live). */}
-      <Section id="contact" title={t("sectionContact")}>
+      <Section id="contact" title={t("sectionContact")} anchor="set-contact">
         <p className="text-[13px] mb-5 -mt-1" style={{ color: "var(--color-muted)" }}>
           {t("contactIntro")}
         </p>
@@ -600,11 +600,11 @@ export default function SettingsPage() {
                 href={c.href}
                 aria-label={c.label}
                 {...(isEmail ? {} : { target: "_blank", rel: "noopener noreferrer" })}
-                className="inline-flex min-h-11 items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors hover:border-[var(--color-primary)] hover:text-[color:var(--color-primary)]"
+                className="inline-flex min-h-11 max-w-full items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors hover:border-[var(--color-primary)] hover:text-[color:var(--color-primary)]"
                 style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}
               >
                 <span className="shrink-0">{c.svg}</span>
-                <span dir={isEmail ? "ltr" : undefined}>{isEmail ? SUPPORT_EMAIL : c.label}</span>
+                <span dir={isEmail ? "ltr" : undefined} className="min-w-0 [overflow-wrap:anywhere]">{isEmail ? SUPPORT_EMAIL : c.label}</span>
               </InteractionAnchor>
             );
           })}
@@ -631,6 +631,7 @@ export default function SettingsPage() {
         </InteractionButton>
       </div>
       </div>
+
 
       <Modal open={confirmDelete} onClose={closeDelete} title={t("deleteAccountTitle")}>
         <p className="text-sm mb-6" style={{ color: "var(--color-muted)" }}>

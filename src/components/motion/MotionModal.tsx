@@ -20,7 +20,7 @@ interface MotionModalProps {
   compact?: boolean;
   /** Gives visual launch walkthroughs room for the actual session scene. */
   wide?: boolean;
-  tone?: "lake" | "notes";
+  tone?: "lake" | "notes" | "black";
   open: boolean;
   onClose: () => void;
   title: string;
@@ -70,9 +70,9 @@ function Layer({ layerRef, onClose, title, children, footer, tone, compact, wide
     : { initial: { opacity: 0, scale: 0.98, y: 10 }, animate: { opacity: 1, scale: 1, y: 0 }, exit: { opacity: 0, scale: 0.99, y: 5, transition: EXIT } };
 
   return (
-    <motion.div ref={layerRef} tabIndex={-1} inert={!present}
+    <motion.div ref={layerRef} tabIndex={-1} inert={!present} data-modal-tone={tone}
       className={`fixed inset-0 ${compact ? "z-[95]" : "z-50"} flex justify-center ${sheet ? "items-end sm:items-center sm:p-4" : "items-center p-4"}`}
-      style={{ color: tone ? "#f8f5e8" : undefined, ...(tone === "lake" ? {"--color-surface":"#173e37f5","--color-ink":"#f8f5e8","--color-muted":"#c7d3c6","--color-border":"#ffffff26"} as React.CSSProperties : {}), ...(tone === "notes" ? {"--color-surface":"#1b2b31","--color-canvas":"#253b42","--color-ink":"#eaf0ed","--color-muted":"#a6b9b5","--color-border":"#355057",colorScheme:"dark"} as React.CSSProperties : {}), background: "rgba(36, 54, 64, 0.32)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", pointerEvents: present ? undefined : "none" }}
+      style={{ color: tone ? "#f8f5e8" : undefined, ...(tone === "lake" ? {"--color-surface":"#173e37f5","--color-ink":"#f8f5e8","--color-muted":"#c7d3c6","--color-border":"#ffffff26"} as React.CSSProperties : {}), ...(tone === "notes" ? {"--color-surface":"#1b2b31","--color-canvas":"#253b42","--color-ink":"#eaf0ed","--color-muted":"#a6b9b5","--color-border":"#355057",colorScheme:"dark"} as React.CSSProperties : {}), ...(tone === "black" ? {"--color-surface":"#111","--color-canvas":"#1c1c1c","--color-ink":"#f2f2f2","--color-muted":"#a3a3a3","--color-border":"#2a2a2a","--color-primary":"#7cc0cc","--color-primary-soft":"#132427",colorScheme:"dark"} as React.CSSProperties : {}), background: "rgba(36, 54, 64, 0.32)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", pointerEvents: present ? undefined : "none" }}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.2 } }} transition={{ duration: 0.2 }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       role="dialog" aria-modal="true" aria-label={title}>

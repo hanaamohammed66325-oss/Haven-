@@ -100,6 +100,8 @@ export interface StudyGroupInfo {
   version: number;
   /** Part of the channel topic; changes when someone loses access. */
   epoch: number;
+  /** Absent on older servers. Realtime remains the default. */
+  transport?: "realtime" | "cloudflare";
   isOwner: boolean;
   cap: number;
 }

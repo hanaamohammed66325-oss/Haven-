@@ -16,6 +16,8 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { UUID } from "@/lib/study/parse";
 import { openPokeChannel, type PokeChannel } from "./pokeChannel";
+import { openCloudflareChannel } from "./cloudflareChannel";
+import { CLOUDFLARE_API_URL } from "../cloudflareConfig";
 import { supabase } from "../supabase";
 import {
   parseErrorCode,
@@ -94,6 +96,37 @@ export async function joinStudyGroup(token: string, appearance: StudyAppearance)
   const id = await call("study_join_group", { p_token: token, p_appearance: appearanceJson(appearance) });
   if (typeof id !== "string" || !UUID.test(id)) throw new StudyError("unknown", "unexpected answer");
   return id;
+}
+
+export type StudyFriendInvite = { groupId: string; groupName: string; from: string };
+
+async function friendInviteRequest(args: Record<string, unknown>) {
+  const { data, error } = await supabase.rpc("haven_study_friend_invites", args);
+  if (error?.code === "PGRST202") throw new Error("offline");
+  if (error) throw new StudyError(parseErrorCode(error), error.message);
+  return data;
+}
+
+export async function studyFriendInvites(): Promise<StudyFriendInvite[]> {
+  const rows: unknown = await friendInviteRequest({ p_action: "list" });
+  if (!Array.isArray(rows)) throw new StudyError("unknown");
+  return rows.filter((row): row is StudyFriendInvite =>
+    row && typeof row.groupId === "string" && UUID.test(row.groupId)
+    && typeof row.groupName === "string" && typeof row.from === "string",
+  );
+}
+
+export async function inviteStudyFriend(groupId: string, friendId: string): Promise<void | "member"> {
+  const data = await friendInviteRequest({ p_action: "send", p_group: groupId, p_friend: friendId });
+  if (data?.status === "member") return "member";
+  if (data?.status !== "sent") throw new StudyError("unknown");
+}
+
+export async function respondToStudyFriendInvite(groupId: string, appearance?: StudyAppearance): Promise<void> {
+  const data = await friendInviteRequest(appearance
+    ? { p_action: "accept", p_group: groupId, p_appearance: appearanceJson(appearance) }
+    : { p_action: "decline", p_group: groupId });
+  if (appearance && data?.groupId !== groupId) throw new StudyError("unknown");
 }
 
 /** Leaves the group; my earned pads stay on its lake unless removePads. */
@@ -245,7 +278,7 @@ function readPoke(payload: unknown): { target: string; tap: string } | null {
   return { target, tap: p.tap };
 }
 
-async function openChannel(topic: string, myId: string, handlers: ChannelHandlers) {
+async function openRealtimeChannel(topic: string, myId: string, handlers: ChannelHandlers) {
   await closing.get(topic);
   let s = shared.get(topic);
   if (!s) {
@@ -310,6 +343,31 @@ async function openChannel(topic: string, myId: string, handlers: ChannelHandler
       if (closing.get(topic) === done) closing.delete(topic);
     },
   };
+}
+
+const roomUnavailableUntil = new Map<string, number>();
+
+async function openChannel(topic: string, myId: string, handlers: ChannelHandlers, mode: "realtime" | "cloudflare" = "realtime") {
+  if (mode === "cloudflare" && CLOUDFLARE_API_URL && Date.now() >= (roomUnavailableUntil.get(topic) ?? 0)) {
+    try {
+      return await openCloudflareChannel(topic, myId, {
+        ...handlers,
+        onStatus(status) {
+          if (status !== "subscribed") roomUnavailableUntil.set(topic, Date.now() + 60_000);
+          handlers.onStatus(status);
+        },
+      });
+    } catch {
+      roomUnavailableUntil.set(topic, Date.now() + 60_000);
+    }
+  }
+  const realtime = await openRealtimeChannel(topic, myId, handlers);
+  if (mode !== "cloudflare") return realtime;
+  // A group switched to Cloudflare no longer emits Realtime change hints.
+  // Poll snapshots while this fallback channel is open so state still converges.
+  const poll = setInterval(() => handlers.onChanged(null), 15_000);
+  const retry = setTimeout(() => handlers.onStatus("closed"), 65_000);
+  return { ...realtime, async close() { clearInterval(poll); clearTimeout(retry); await realtime.close(); } };
 }
 
 /** The real server, for createGroupSession (the session parses the snapshots). */

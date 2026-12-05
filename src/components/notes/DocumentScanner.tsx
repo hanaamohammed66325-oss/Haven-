@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { notesCopy } from '@/lib/notes/copy';
+import { canvasPng, IMAGE_TYPES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, MAX_IMPORT_BYTES } from '@/lib/notes/media';
 import s from './notes.module.css';
 
 type Crop = { left: number; top: number; right: number; bottom: number };
@@ -24,7 +25,7 @@ async function scannedFile(image: HTMLImageElement, crop: Crop, mode: ScanMode):
   const sx = Math.round(crop.left * image.naturalWidth), sy = Math.round(crop.top * image.naturalHeight);
   const sw = Math.max(1, Math.round((crop.right - crop.left) * image.naturalWidth));
   const sh = Math.max(1, Math.round((crop.bottom - crop.top) * image.naturalHeight));
-  const scale = Math.min(1, 3000 / Math.max(sw, sh));
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(sw, sh));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(sw * scale)); canvas.height = Math.max(1, Math.round(sh * scale));
   const context = canvas.getContext('2d', { willReadFrequently: mode !== 'color' });
@@ -39,7 +40,7 @@ async function scannedFile(image: HTMLImageElement, crop: Crop, mode: ScanMode):
     }
     context.putImageData(pixels, 0, 0);
   }
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('scanFailed')), 'image/png'));
+  const blob = await canvasPng(canvas, 'scanFailed');
   return new File([blob], 'document-scan.png', { type: 'image/png' });
 }
 
@@ -53,14 +54,14 @@ export function DocumentScanner({ file, language, onClose, onSave }: { file: Fil
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (file.size > 60 * 1024 * 1024) { setError('fileTooLarge'); return; }
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setError('invalidImage'); return; }
+    if (file.size > MAX_IMPORT_BYTES) { setError('fileTooLarge'); return; }
+    if (!IMAGE_TYPES.includes(file.type)) { setError('invalidImage'); return; }
     const objectUrl = URL.createObjectURL(file), loaded = new Image();
     let active = true;
     loaded.src = objectUrl;
     void loaded.decode().then(() => {
       if (!active) return;
-      if (loaded.naturalWidth * loaded.naturalHeight > 48000000) setError('fileTooLarge');
+      if (loaded.naturalWidth * loaded.naturalHeight > MAX_IMAGE_PIXELS) setError('fileTooLarge');
       else { setImage(loaded); setUrl(objectUrl); }
     }).catch(() => { if (active) setError('invalidImage'); });
     return () => { active = false; URL.revokeObjectURL(objectUrl); };

@@ -2,11 +2,11 @@
 import { InteractionButton } from "@/components/motion/Interaction";
 import { ContentChange } from "@/components/motion/ContentChange";
 
-import { useState } from "react";
-import { NotebookPen, CalendarRange } from "@/components/motion/icons";
+import { useEffect, useState } from "react";
+import { CalendarCheck, CalendarRange } from "@/components/motion/icons";
 import { useStore } from "@/store";
 import { useT, usePageTitle } from "@/i18n";
-import { Planner } from "@/components/Planner";
+import { SharedPlannerView } from "@/components/SharedPlanner";
 import { Timetable } from "@/components/Timetable";
 
 type Tab = "planner" | "timetable";
@@ -16,13 +16,19 @@ export default function SchedulePage() {
   usePageTitle("nav_schedule");
   const { hydrated } = useStore();
   const [tab, setTab] = useState<Tab>("planner");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "timetable") {
+      setTab("timetable");
+    }
+  }, []);
+
 
   if (!hydrated) return <div className="h-40" />;
 
   // The semester planner & weekly schedule are available to everyone (they are
   // not part of the premium gate set — course limit, themes and Havi are).
   const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
-    { key: "planner", label: t("tabPlanner"), icon: <NotebookPen size={15} /> },
+    { key: "planner", label: t("tabPlanner"), icon: <CalendarCheck size={15} /> },
     { key: "timetable", label: t("tabTimetable"), icon: <CalendarRange size={15} /> },
   ];
 
@@ -56,7 +62,7 @@ export default function SchedulePage() {
       </div>
 
       <ContentChange changeKey={tab}>
-        {tab === "planner" ? <Planner /> : <Timetable />}
+        {tab === "planner" ? <SharedPlannerView /> : <Timetable />}
       </ContentChange>
     </div>
   );

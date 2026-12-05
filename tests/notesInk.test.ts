@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  drawStroke,
+  drawStrokeOpaque,
   elementBounds,
   elementIntersectsPolygon,
   eraseStrokeSegments,
@@ -13,6 +15,7 @@ import {
 } from "../src/lib/notes/ink";
 import type { InkStroke, NoteElement } from "../src/lib/notes/types";
 import { DEFAULT_INK_TUNING } from '../src/lib/notes/notesPreferences';
+import { recognizeHeldShape } from '../src/lib/notes/shapes';
 
 const stroke = (overrides: Partial<InkStroke> = {}): InkStroke => ({
   id: "s", kind: "stroke", tool: "pen", color: "#111111", width: 10, pressure: true,
@@ -186,4 +189,27 @@ test('text line spacing changes measured height without changing legacy defaults
   const spaced = measureTextElement(text, 20, 200, { lineSpacing: 2 });
   assert.equal(legacy, explicitDefault);
   assert.ok(spaced > legacy);
+});
+
+
+test('only visible highlighter paint multiplies; alpha and composite state are restored after each stroke', () => {
+  const state:Record<string,unknown>={globalAlpha:.8,globalCompositeOperation:'source-over'};
+  const stack:Record<string,unknown>[]=[], fills:{mode:unknown;alpha:unknown}[]=[];
+  const paint=()=>fills.push({mode:state.globalCompositeOperation,alpha:state.globalAlpha});
+  const operations={save(){stack.push({...state})},restore(){Object.assign(state,stack.pop())},fill:paint,stroke:paint};
+  const ctx=new Proxy(operations,{get(target,key){return key in state?state[key as string]:target[key as keyof typeof operations]??(()=>{})},set(_target,key,value){state[key as string]=value;return true}}) as unknown as CanvasRenderingContext2D;
+  const mark=stroke({tool:'highlighter',renderer:6,pressure:false,highlight:{opacity:.35,stabilization:0,straight:false}});
+  drawStroke(ctx,mark,false);assert.equal(fills.at(-1)?.mode,'multiply');assert.ok(Math.abs(Number(fills.at(-1)?.alpha)-.28)<1e-9);
+  assert.equal(state.globalCompositeOperation,'source-over');assert.equal(state.globalAlpha,.8);
+  const held=recognizeHeldShape({...mark,width:10},true)!;
+  assert.equal(held.tool,'line');assert.deepEqual(held.highlight,mark.highlight);
+  for(const tool of ['line','rectangle','ellipse','polygon'] as const){
+    const shape={...held,tool};
+    drawStroke(ctx,shape);assert.equal(fills.at(-1)?.mode,'multiply');assert.ok(Math.abs(Number(fills.at(-1)?.alpha)-.28)<1e-9);
+    assert.equal(state.globalCompositeOperation,'source-over');assert.equal(state.globalAlpha,.8);
+    drawStroke(ctx,{...shape,highlight:undefined});assert.equal(fills.at(-1)?.mode,'source-over','ordinary shapes never inherit marker blending');
+    drawStrokeOpaque(ctx,shape);assert.equal(fills.at(-1)?.mode,'source-over','held marker recognition masks remain opaque');
+  }
+  drawStroke(ctx,stroke({renderer:6,pressure:false}));assert.equal(fills.at(-1)?.mode,'source-over');assert.equal(fills.at(-1)?.alpha,.8);
+  drawStrokeOpaque(ctx,mark);assert.equal(fills.at(-1)?.mode,'source-over','recognition mask keeps opaque normal geometry');assert.equal(fills.at(-1)?.alpha,.8);
 });

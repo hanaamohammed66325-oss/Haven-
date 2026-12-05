@@ -1,8 +1,12 @@
 "use client";
 import { InteractionButton } from "@/components/motion/Interaction";
 import { PopoverPanel } from "@/components/motion/PopoverPanel";
+import { GLIDE } from "@/components/motion/springs";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { animate, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { GripVertical } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import { X, Check, ChevronLeft, ChevronRight, Slash, GraduationCap, ClipboardList } from "@/components/motion/icons";
 import { useStore, type MutationResult } from "@/store";
 import { useT } from "@/i18n";
@@ -15,9 +19,14 @@ import { weeksFromDates } from "@/lib/grades";
 import { resolveHolidaysForSemester, holidayDates } from "@/lib/holidays";
 import { REMINDER_TAGS } from "@/lib/reminders";
 import { detectPlannerKind, kindToTag } from "@/lib/plannerKind";
-import type { PlannerNote, PlannerAutoEdit, PlannerWeekIcon, PlannerWeekStrike, CalendarType } from "@/types";
+import type { PlannerNote, PlannerAutoEdit, PlannerWeekIcon, PlannerWeekStrike, CalendarType, Course, PlannerData, Semester } from "@/types";
+import type { SharedSemester } from "@/lib/sharedPlanner";
+import type { PdfChip, PdfWeek } from "@/lib/plannerPdf";
 import type { TranslationKey } from "@/i18n/translations/en";
 import { holidayCalendar } from "@/lib/universityCountry";
+import { EditingMarks, editorMarkColor, type EditingByTarget } from "./workspaceHub/EditingMarks";
+
+import { DayAddInput, PlannerDayGrid, PlannerDayRow, PlannerNoteChip } from "./PlannerDayParts";
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
@@ -107,19 +116,80 @@ function PlannerToolbar({
   anchor?: boolean;
 }) {
   const { t } = useT();
+  const panel = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; left: number; top: number; bounds: ReturnType<typeof limits> } | null>(null);
+  const x = useMotionValue(0), y = useMotionValue(0);
+  const reduced = useReducedMotion();
+  const [dragging, setDragging] = useState(false);
+  const limits = () => {
+    const node = panel.current!;
+    const rect = node.getBoundingClientRect();
+    const area = node.closest("[data-workspace-scroller]")?.getBoundingClientRect();
+    const left = Math.max(0, area?.left ?? 0) + 4;
+    const top = Math.max(0, area?.top ?? 0) + 4;
+    const right = Math.min(window.innerWidth, area?.right ?? window.innerWidth) - 4;
+    const bottom = Math.min(window.innerHeight, area?.bottom ?? window.innerHeight) - 4;
+    return {
+      minX: left - rect.left + x.get(), maxX: right - rect.right + x.get(),
+      minY: top - rect.top + y.get(), maxY: bottom - rect.bottom + y.get(),
+    };
+  };
+  const move = (left: number, top: number, settle = false, bounds = limits()) => {
+    const nextX = Math.max(bounds.minX, Math.min(Math.max(bounds.minX, bounds.maxX), left));
+    const nextY = Math.max(bounds.minY, Math.min(Math.max(bounds.minY, bounds.maxY), top));
+    if (settle && !reduced) { void animate(x, nextX, GLIDE); void animate(y, nextY, GLIDE); }
+    else { x.set(nextX); y.set(nextY); }
+  };
+  const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    x.stop(); y.stop();
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: x.get(), top: y.get(), bounds: limits() };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  };
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = drag.current;
+    if (start?.id === event.pointerId) move(start.left + event.clientX - start.x, start.top + event.clientY - start.y, false, start.bounds);
+  };
+  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = drag.current;
+    if (start?.id !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+    if (event.type === "pointercancel") { move(start.left, start.top, true); return; }
+    const bounds = start.bounds;
+    const snap = (position: number, min: number, max: number) =>
+      Math.abs(position - min) < 10 ? min : Math.abs(position - max) < 10 ? max : position;
+    move(snap(x.get(), bounds.minX, bounds.maxX), snap(y.get(), bounds.minY, bounds.maxY), true, bounds);
+  };
+  const moveWithKeys = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const delta = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+    if (delta) { event.preventDefault(); move(x.get() + delta[0], y.get() + delta[1], true); }
+    if (event.key === "Home") { event.preventDefault(); move(0, 0, true); }
+  };
+  useEffect(() => {
+    const area = panel.current?.closest("[data-workspace-scroller]");
+    if (!area) return;
+    const observer = new ResizeObserver(() => { x.jump(0); y.jump(0); });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [x, y]);
   return (
-    <div
+    <motion.div
+      ref={panel}
+      style={{ x, y }}
       {...(anchor ? { "data-tour": "planner-toolbar" } : {})}
       className={`surface-card rounded-2xl flex gap-1.5 ${
         vertical ? "flex-col items-stretch p-2.5" : "flex-wrap items-center p-3"
-      }`}
+      } ${dragging ? "shadow-xl" : ""}`}
     >
-      <span
-        className={`text-[11px] font-medium ${vertical ? "" : "me-1"}`}
-        style={{ color: "var(--color-muted)" }}
-      >
-        {t("plannerActiveTarget", { n: activeWeek + 1, target: targetLabel })}
-      </span>
+      <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--color-muted)" }}>
+        <button type="button" aria-label={t("plannerMoveTags")} title={t("plannerMoveTags")}
+          className="grid size-8 shrink-0 touch-none cursor-grab place-items-center rounded-lg active:cursor-grabbing"
+          onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag} onKeyDown={moveWithKeys}><GripVertical size={16} aria-hidden="true" /></button>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{t("plannerActiveTarget", { n: activeWeek + 1, target: targetLabel })}</span>
+      </div>
       {TAGS.map((tg) => (
         <InteractionButton
           key={tg.key}
@@ -134,14 +204,41 @@ function PlannerToolbar({
           {t(tg.key)}
         </InteractionButton>
       ))}
-    </div>
+    </motion.div>
   );
 }
 
-export function Planner() {
+/** Where the planner reads and writes: the student's own planner (the store, by
+ *  default) or a shared planner. The grid looks and behaves the same for both. */
+export interface PlannerSource {
+  semester: SharedSemester;
+  academic: { universitySlug?: string | null; universityName?: string | null };
+  courses: Course[];
+  planner: PlannerData;
+  /** viewers see the planner but cannot change it */
+  readOnly?: boolean;
+  editing?: EditingByTarget;
+  showEditing?: (target: string) => void;
+  addPlannerNote: (note: Omit<PlannerNote, "id">) => Promise<MutationResult>;
+  updatePlannerNote: (id: string, patch: Partial<PlannerNote>) => void;
+  deletePlannerNote: (id: string) => void;
+  softDeletePlannerNote: (id: string) => PlannerNote | undefined;
+  restorePlannerNote: (note: PlannerNote) => void;
+  setPlannerAutoEdit: (id: string, patch: PlannerAutoEdit) => void;
+  setPlannerWeekDone: (key: string, color: string | null) => void;
+  setPlannerWeekIcon: (key: string, icon: PlannerWeekIcon) => void;
+  setPlannerWeekStrike: (key: string, strike: PlannerWeekStrike) => void;
+}
+
+export function Planner({ source, pdfRef }: {
+  source?: PlannerSource;
+  /** filled with a reader of the weeks as shown, for the PDF export */
+  pdfRef?: { current: (() => PdfWeek[]) | null };
+} = {}) {
   const { t, lang } = useT();
+  const store = useStore();
+  const { hydrated } = store;
   const {
-    hydrated,
     semester,
     academic,
     courses,
@@ -155,7 +252,8 @@ export function Planner() {
     setPlannerWeekDone,
     setPlannerWeekIcon,
     setPlannerWeekStrike,
-  } = useStore();
+  } = source ?? store;
+  const readOnly = !!source?.readOnly;
   const { undoableDelete } = useUndo();
 
   const [activeWeek, setActiveWeek] = useState(0);
@@ -166,7 +264,7 @@ export function Planner() {
   // changes — not the separately-stored weeks/finalsWeeks settings (those
   // still drive attendance math and the Settings hint text, but are an
   // independent, manually-set field that can drift from the real date span).
-  const weekCount = Math.max(1, Math.min(40, weeksFromDates(semester)));
+  const weekCount = Math.max(1, Math.min(40, weeksFromDates(semester as Semester))); // reads only the dates (and the weeks fallback)
 
   const weeks = useMemo<Week[]>(() => {
     // Local midnight, not `new Date("YYYY-MM-DD")` — the bare form parses as
@@ -233,7 +331,7 @@ export function Planner() {
     const map: Record<number, PlannerNote[]> = {};
     const first = weeks[0]?.start;
     const last = weeks[weeks.length - 1]?.end;
-    if (!semester?.startDate || !semester?.endDate || !first || !last) return map;
+    if (source?.semester.includeUniversityHolidays === false || !semester?.startDate || !semester?.endDate || !first || !last) return map;
     const from = toISODate(first) < semester.startDate ? toISODate(first) : semester.startDate;
     const to = toISODate(last) > semester.endDate ? toISODate(last) : semester.endDate;
     const holidays = resolveHolidaysForSemester(from, to, {
@@ -304,6 +402,7 @@ export function Planner() {
     academic,
     weeks,
     lang,
+    source?.semester.includeUniversityHolidays,
   ]);
 
   // ---- mutations (cloud-backed via the store) ----
@@ -387,6 +486,40 @@ export function Planner() {
   const semesterStartDow = Number.isNaN(+semesterStart) ? 0 : semesterStart.getDay();
   const orderedDays = Array.from({ length: 7 }, (_, i) => (semesterStartDow + i) % 7);
 
+  // The PDF export reads the weeks exactly as the grid shows them.
+  const weekNotes = (w: Week) => [...planner.notes.filter((n) => n.week === w.index + 1), ...(holidayNotesByWeek[w.index] ?? [])];
+  const noteChip = (n: PlannerNote): PdfChip => ({
+    text: n.dueTime && n.tag && REMINDER_TAGS.has(n.tag) && n.day != null ? `${n.text} · ${formatTime(n.dueTime, lang)}` : n.text,
+    color: n.color,
+    done: !!n.done,
+  });
+  const markOf = <T extends string>(rec: Record<string, T> | undefined, w: Week): T | undefined =>
+    rec?.[`week:${w.index}`] ?? rec?.[`${semester.startDate}:${semester.endDate}:${w.start ? toISODate(w.start) : w.index}`];
+  // Assigned during render (after the hydrated early return, so no hook here);
+  // the reader is only called later, from the export button.
+  if (pdfRef) pdfRef.current = () => weeks.map((w) => {
+      const notes = weekNotes(w);
+      const autos = (autoByWeek[w.index] ?? []).filter((a) => !planner.autoEdits?.[a.id]?.hidden);
+      const dates = dayDatesFor(w);
+      return {
+        index: w.index,
+        label: t("weekLabel", { n: w.index + 1 }),
+        range: range(w),
+        general: notes.filter((n) => n.day == null).map(noteChip),
+        days: orderedDays.map((d) => ({
+          label: `${t(`day${d}` as TranslationKey)}${dates[d] ? ` ${dates[d]}` : ""}`,
+          chips: [
+            ...autos.filter((a) => a.day === d).map((a): PdfChip => {
+              const tag = planner.autoEdits?.[a.id]?.tag;
+              return { text: `${a.name} · ${a.course}`, color: (tag && tagColorOf(tag)) || typeColor(a.type), done: !!planner.autoEdits?.[a.id]?.done, auto: true };
+            }),
+            ...notes.filter((n) => n.day === d).map(noteChip),
+          ],
+        })),
+        doneColor: !!w.end && todayIso > toISODate(w.end) ? markOf(planner.completedWeeks, w) : undefined,
+      };
+    });
+
   const addTag = (tg: { key: TranslationKey; color: string }) =>
     addNote(activeWeek + 1, activeDay ?? undefined, t(tg.key), tg.color, tg.key);
 
@@ -397,12 +530,13 @@ export function Planner() {
     // this toolbar SECOND here places it at inline-end automatically — right
     // in LTR, left in RTL — with no hardcoded side. Below lg it collapses back
     // to a single column with the toolbar pinned to the top instead.
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_160px] lg:items-start lg:gap-4">
+    // A viewer's copy is the same grid made inert (no typing, tapping or editing).
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_160px] lg:items-start lg:gap-4" inert={readOnly}>
       <div className="min-w-0">
         {/* Mobile/tablet toolbar — sticky under the app's mobile top bar so it
             stays visible while scrolling; hidden at lg+ where the sidebar
             variant (below) takes over. */}
-        <div className="lg:hidden sticky top-[calc(56px+env(safe-area-inset-top,0px))] z-20 mb-8">
+        <div className="lg:hidden sticky top-2 z-20 mb-4">
           <PlannerToolbar vertical={false} anchor targetLabel={targetLabel} activeWeek={activeWeek} onAddTag={addTag} />
         </div>
 
@@ -415,14 +549,17 @@ export function Planner() {
           {weeks.map((w) => (
             <WeekCard
               key={w.index}
+              weekNumber={w.index + 1}
+              editing={source?.editing}
+              showEditing={source?.showEditing}
               label={t("weekLabel", { n: w.index + 1 })}
               range={range(w)}
-              weekStrike={planner.weekStrikes?.[`week:${w.index}`] ?? planner.weekStrikes?.[`${semester.startDate}:${semester.endDate}:${w.start ? toISODate(w.start) : w.index}`] ?? "none"}
+              weekStrike={markOf(planner.weekStrikes, w) ?? "none"}
               onWeekStrike={(strike) => setPlannerWeekStrike(`week:${w.index}`, strike)}
-              weekIcon={planner.weekIcons?.[`week:${w.index}`] ?? planner.weekIcons?.[`${semester.startDate}:${semester.endDate}:${w.start ? toISODate(w.start) : w.index}`] ?? "check"}
+              weekIcon={markOf(planner.weekIcons, w) ?? "check"}
               onWeekIcon={(icon) => setPlannerWeekIcon(`week:${w.index}`, icon)}
               canComplete={!!w.end && todayIso > toISODate(w.end)}
-              doneColor={planner.completedWeeks?.[`week:${w.index}`] ?? planner.completedWeeks?.[`${semester.startDate}:${semester.endDate}:${w.start ? toISODate(w.start) : w.index}`]}
+              doneColor={markOf(planner.completedWeeks, w)}
               onWeekDone={(color) => setPlannerWeekDone(`week:${w.index}`, color)}
               notes={[
                 ...planner.notes.filter((n) => n.week === w.index + 1),
@@ -449,7 +586,7 @@ export function Planner() {
       </div>
 
       {/* Desktop/tablet sidebar toolbar — sticky, opposite the main nav */}
-      <aside className="hidden lg:block lg:sticky lg:top-6">
+      <aside className="hidden lg:block lg:sticky lg:top-6 lg:z-20">
         <PlannerToolbar vertical anchor targetLabel={targetLabel} activeWeek={activeWeek} onAddTag={addTag} />
       </aside>
     </div>
@@ -577,6 +714,9 @@ function WeekMarker({ icon, size = 22 }: { icon: PlannerWeekIcon; size?: number 
 }
 
 function WeekCard({
+  weekNumber,
+  editing,
+  showEditing,
   weekStrike,
   onWeekStrike,
   weekIcon,
@@ -603,6 +743,9 @@ function WeekCard({
   onHideAuto,
   onRetagAuto,
 }: {
+  weekNumber: number;
+  editing?: EditingByTarget;
+  showEditing?: (target: string) => void;
   weekStrike: PlannerWeekStrike;
   onWeekStrike: (strike: PlannerWeekStrike) => void;
   weekIcon: PlannerWeekIcon;
@@ -630,7 +773,7 @@ function WeekCard({
   onHideAuto: (id: string) => void;
   onRetagAuto: (id: string, tag: string) => void;
 }) {
-  const { t, lang } = useT();
+  const { t } = useT();
   const [controlsOpen, setControlsOpen] = useState(false);
   const [strikePickerOpen, setStrikePickerOpen] = useState(false);
   const strikeLabels = { none: "plannerStrikeNone", corners: "plannerStrikeCorners", right: "plannerStrikeRight", left: "plannerStrikeLeft" } as const;
@@ -697,53 +840,9 @@ function WeekCard({
         />
       );
     }
-    const done = !!n.done;
-    return (
-      <span
-        key={n.id}
-        className="group/note inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs max-w-full"
-        style={{ background: `${n.color}1A`, border: "1px solid transparent" }}
-      >
-        <InteractionButton
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onToggleDone(n.id); }}
-          aria-label={t("plannerToggleDone")}
-          aria-pressed={done}
-          className="h-3.5 w-3.5 rounded-full shrink-0 inline-flex items-center justify-center transition-colors"
-          style={done ? { background: n.color, border: `1px solid ${n.color}` } : { border: `1.5px solid ${n.color}` }}
-        >
-          {done && <Check size={9} color="#fff" strokeWidth={3} />}
-        </InteractionButton>
-        <span
-          {...(n.tag === "tagDeadline" && n.dueTime ? { "data-tour": "planner-note" } : {})}
-          onClick={(e) => { e.stopPropagation(); setEditNoteId(n.id); }}
-          className="cursor-text truncate"
-          style={{ color: "var(--color-ink)", textDecoration: done ? "line-through" : "none", opacity: done ? 0.5 : 1 }}
-        >
-          {n.text}
-        </span>
-        {canHaveTime && n.dueTime && (
-          <span
-            className="shrink-0 text-[10px]"
-            style={{ color: "var(--color-muted)", textDecoration: done ? "line-through" : "none", opacity: done ? 0.5 : 1 }}
-          >
-            · {formatTime(n.dueTime, lang)}
-          </span>
-        )}
-        <InteractionButton
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onDelete(n.id); }}
-          // pointer-events-none until hover: on touch devices (no hover) this
-          // inline X is invisible AND untappable, so tapping a chip can never
-          // silently delete it — the item only leaves via the edit panel's
-          // Delete button. Was the iPad "items disappear on tap" bug.
-          className="opacity-0 pointer-events-none group-hover/note:opacity-100 group-hover/note:pointer-events-auto transition-opacity shrink-0"
-          aria-label={t("delete")}
-        >
-          <X size={11} style={{ color: "var(--color-muted)" }} />
-        </InteractionButton>
-      </span>
-    );
+    return <PlannerNoteChip key={n.id} note={n} editors={editing?.[n.id]} canHaveTime={canHaveTime}
+      onToggleDone={() => onToggleDone(n.id)} onEdit={() => { setEditNoteId(n.id); showEditing?.(n.id); }}
+      onDelete={() => onDelete(n.id)} />;
   };
 
   const renderAuto = (a: AutoItem) => {
@@ -914,14 +1013,17 @@ function WeekCard({
         >
           {t("plannerWholeWeek")}
         </InteractionButton>
-        <div className="flex flex-wrap items-center gap-1.5 p-0.5" style={wholeWeekActive ? activeRing : undefined}>
+        <div className="flex flex-wrap items-center gap-1.5 p-0.5" style={{ ...(wholeWeekActive ? activeRing : undefined),
+          outline: editing?.[`week:${weekNumber}`]?.[0] ? `1px solid ${editorMarkColor(editing[`week:${weekNumber}`][0])}` : undefined }}>
+          <EditingMarks editors={editing?.[`week:${weekNumber}`]} />
           {general.map(renderNote)}
-          <DayAddInput placeholder={t("plannerDayAdd")} onFocus={() => onSetTarget(null)} onAdd={(text) => onAdd(null, text)} />
+          <DayAddInput placeholder={t("plannerDayAdd")} onFocus={() => { onSetTarget(null); showEditing?.(`week:${weekNumber}`); }}
+            onTyping={() => showEditing?.(`week:${weekNumber}`)} onAdd={(text) => onAdd(null, text)} />
         </div>
       </div>
 
       {/* Days of the week — each shows its calendar date + any items due that day */}
-      <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-start">
+      <PlannerDayGrid>
         {orderedDays.map((d) => {
           const dayNotes = notes.filter((n) => n.day === d);
           const dayAuto = visibleAuto.filter((a) => a.day === d);
@@ -929,73 +1031,17 @@ function WeekCard({
           const date = dayDates[d];
           // Per-day shading: a holiday/exam/quiz on this day tints its cell.
           const dayShade = shadeImage(dayNotes);
-          return (
-            <Fragment key={d}>
-              <InteractionButton
-                type="button"
-                onClick={() => onSetTarget(d)}
-                className="text-[11px] leading-6 pt-0.5 text-start whitespace-nowrap"
-                style={{ color: dayActive ? "var(--color-primary)" : "var(--color-muted)", fontWeight: dayActive ? 600 : 400 }}
-              >
-                {t(`day${d}` as TranslationKey)}
-                {date && <span className="ms-1 opacity-60">{date}</span>}
-              </InteractionButton>
-              <div
-                className="flex flex-wrap items-center gap-1.5 min-w-0 p-0.5 rounded-lg"
-                style={{ ...(dayActive ? activeRing : undefined), backgroundImage: dayShade }}
-              >
-                {dayAuto.map(renderAuto)}
-                {dayNotes.map(renderNote)}
-                <DayAddInput placeholder={t("plannerDayAdd")} onFocus={() => onSetTarget(d)} onAdd={(text) => onAdd(d, text)} />
-              </div>
-            </Fragment>
-          );
+          const target = `day:${weekNumber}:${d}`;
+          const editors = editing?.[target];
+          return <PlannerDayRow key={d} day={d} date={date} active={dayActive} backgroundImage={dayShade} editors={editors}
+            activeStyle={activeRing} onSelect={() => onSetTarget(d)} onFocus={() => { onSetTarget(d); showEditing?.(target); }}
+            onTyping={() => showEditing?.(target)} onAdd={(text) => onAdd(d, text)}>
+            {dayAuto.map(renderAuto)}
+            {dayNotes.map(renderNote)}
+          </PlannerDayRow>;
         })}
-      </div>
+      </PlannerDayGrid>
       </div>
     </Card>
-  );
-}
-
-function DayAddInput({
-  placeholder,
-  onFocus,
-  onAdd,
-}: {
-  placeholder: string;
-  onFocus: () => void;
-  onAdd: (text: string) => void | Promise<MutationResult | void>;
-}) {
-  const [draft, setDraft] = useState("");
-  const [failed, setFailed] = useState(false);
-  const submit = async () => {
-    const text = draft.trim();
-    if (!text) return;
-    // Clear optimistically for a snappy feel, but restore the text (and flag the
-    // field) if the save fails, so a dropped note is never silently lost.
-    setDraft("");
-    setFailed(false);
-    const res = await onAdd(text);
-    if (res && res.ok === false) {
-      setDraft(text);
-      setFailed(true);
-    }
-  };
-  return (
-    <input
-      value={draft}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        if (failed) setFailed(false);
-      }}
-      onFocus={onFocus}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && draft.trim()) void submit();
-      }}
-      placeholder={placeholder}
-      className="flex-1 min-w-[70px] rounded-lg border px-2 py-1 text-xs outline-none transition-colors focus:border-[var(--color-primary)]"
-      style={{ borderColor: failed ? "var(--color-danger)" : "var(--color-border)", background: "transparent", color: "var(--color-ink)" }}
-    />
   );
 }

@@ -15,7 +15,7 @@ import type {
   PlannerNote,
   Semester,
 } from "@/types";
-import { COMPANION_KINDS, isCompanionKind } from "@/types";
+import { isCompanionKind } from "@/types";
 import { DEFAULT_NOTIF_PREFS } from "@/lib/notifPrefs";
 import { DEFAULT_REWARD_MOTIONS, isAllowedRewardMotion, normalizeRewardMotions } from "@/lib/rewardMotions";
 import { addMinutesToTime } from "@/lib/format";
@@ -209,7 +209,7 @@ const demoSemester: Semester = {
   withdrawalLimit: 25,
 };
 
-function buildInitialData(): AppData {
+export function buildInitialData(): AppData {
   const courses = demoCourses();
   // A pond that already looks lived-in: several lily pads, each coloured by the
   // subject it was earned on (so the tour's lake is full and colourful, not bare).
@@ -256,7 +256,15 @@ function buildInitialData(): AppData {
   };
 }
 
-export function DemoStoreProvider({ children, initial, referral = EMPTY_REFERRAL_PROGRAM }: { children: ReactNode; initial?: Partial<AppData>; referral?: ReferralProgram }) {
+export function DemoStoreProvider({ children, initial, referral = EMPTY_REFERRAL_PROGRAM, pinned, decorated = false }: {
+  children: ReactNode;
+  initial?: Partial<AppData>;
+  referral?: ReferralProgram;
+  /** Read-only values taken as they are (the tour keeps the student's policy, calendar and semesters). */
+  pinned?: Partial<StoreValue>;
+  /** `initial.courses` already went through official/repeat/curve decoration. */
+  decorated?: boolean;
+}) {
   const [data, setData] = useState<AppData>(() => ({ ...buildInitialData(), ...initial }));
   useEffect(() => {
     if (!referral.profile) return;
@@ -276,13 +284,13 @@ export function DemoStoreProvider({ children, initial, referral = EMPTY_REFERRAL
   const value = useMemo<StoreValue>(() => {
     const inCourse = (id: string, fn: (c: Course) => Course) => (c: Course) => (c.id === id ? fn(c) : c);
 
-    return {
+    const demo: StoreValue = {
       ...data,
       ...filterReferralPreferences(data, referral.profile),
       referralProgram: referral,
       displayXp: totalGamificationXp(data.gamification.xp, referral.profile?.earnedXp ?? 0),
       accountId: referral.accountId,
-      courses: (withCurves(
+      courses: (decorated ? data.courses : withCurves(
         withRepeats(withOfficial(data.courses, data.termCheck), data.repeats),
         data.curves,
         curveUniversity(data.academic)
@@ -543,7 +551,8 @@ export function DemoStoreProvider({ children, initial, referral = EMPTY_REFERRAL
 
       resetData: async () => {},
     };
-  }, [data, patch, mapCourses, referral]);
+    return pinned ? { ...demo, ...pinned } : demo;
+  }, [data, patch, mapCourses, referral, pinned, decorated]);
 
   // The demo / tour always shows cards open, whatever this device folded.
   return (

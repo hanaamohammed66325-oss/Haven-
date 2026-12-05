@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { PondView, type HudBox, type PondHud, type TrailPad } from "@/lib/pomodoro/pondView";
+import type { HudBox, PondHud, TrailPad } from "@/lib/pomodoro/pondView";
+import { createWindow, shownWorld } from "@/lib/pomodoro/worlds";
+import type { SceneWindow } from "@/lib/pomodoro/worlds/types";
+import type { PomodoroBiome } from "@/types";
 import type { GrovePadSpec, HaviMood } from "@/lib/pomodoro/pondRenderer";
 import { clamp, smooth, lerp, easeInOut, easeOutCubic } from "@/lib/pomodoro/math";
 import { getTimeOfDay, type TimeOfDay } from "@/lib/pomodoro/timeOfDay";
@@ -19,6 +22,10 @@ interface Props {
   /** the colour of the subject being studied (the flower on the growing pad) */
   focusColor: string | null;
   showHavi: boolean;
+  /** the world the student chose (the lake when absent) */
+  biome?: PomodoroBiome;
+  /** a fixed time of day instead of the real clock (previews) */
+  timeOfDay?: TimeOfDay;
   /** bump to trigger: the grown pad firms up and Havi jumps onto it */
   celebrateSignal: number;
   /** bump to trigger: the pad behind Havi withers and he is sad */
@@ -28,6 +35,8 @@ interface Props {
   onLifted: () => void;
   /** the timer written into the sky (its pulse is played here), or none */
   hud: Omit<PondHud, "pulse"> | null;
+  /** CSS px at the bottom taken by the page's controls; the pads stay above them */
+  bottomClear?: number;
   /** where the timer sits, whenever the window is laid out anew */
   onHudLayout?: (box: HudBox) => void;
 }
@@ -49,7 +58,11 @@ export function PondScene(props: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const live = useRef(props);
   live.current = props;
-  const viewRef = useRef<PondView | null>(null);
+  const viewRef = useRef<SceneWindow | null>(null);
+  // swaps the window for another world, or re-lights it for another time of day
+  const swapRef = useRef<() => void>(() => {});
+  const retimeRef = useRef<() => void>(() => {});
+  const rebuildRef = useRef<() => void>(() => {});
   // the trail of pads and Havi's story on it
   const st = useRef({
     count: props.lilyPadCount,
@@ -119,10 +132,11 @@ export function PondScene(props: Props) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const view = new PondView();
+    let world = shownWorld(live.current.biome);
+    let view: SceneWindow = createWindow(world);
     viewRef.current = view;
     const size = { w: 0, h: 0, dpr: 1 };
-    let tod: TimeOfDay = getTimeOfDay();
+    let tod: TimeOfDay = live.current.timeOfDay ?? getTimeOfDay();
     let rtl = false; // the page's direction: the scene is mirrored in Arabic
     let ready = false;
     let visible = true;
@@ -153,7 +167,7 @@ export function PondScene(props: Props) {
     const build = () => {
       const s = st.current;
       rtl = getComputedStyle(canvas).direction === "rtl";
-      view.build({ ...size, tod, rtl, padSpecs: live.current.padSpecs, count: s.count, haviPad: s.haviPad, reducedMotion: reduced });
+      view.build({ ...size, tod, rtl, padSpecs: live.current.padSpecs, count: s.count, haviPad: s.haviPad, reducedMotion: reduced, bottomClear: live.current.bottomClear });
       ready = true;
       last = 0;
       live.current.onHudLayout?.(view.hud());
@@ -173,12 +187,34 @@ export function PondScene(props: Props) {
     ro.observe(canvas);
     // the light turns with the real clock: cross-fade into the new time of day
     const todTimer = window.setInterval(() => {
-      const next = getTimeOfDay();
+      const next = live.current.timeOfDay ?? getTimeOfDay();
       if (next === tod) return;
       tod = next;
       view.crossfade(canvas);
       build();
     }, 60 * 1000);
+    // another world: cross-fade from this one into it, without restarting
+    // the timer or Havi's story on the trail
+    swapRef.current = () => {
+      const next = shownWorld(live.current.biome);
+      if (next === world) return;
+      world = next;
+      const fresh = createWindow(next);
+      if (!reduced) fresh.crossfade(canvas);
+      view.dispose();
+      view = fresh;
+      viewRef.current = fresh;
+      build();
+      for (const font of [`400 100px Fraunces`, `500 14px Tajawal`]) document.fonts?.load(font).then(() => fresh.resetHud(), () => {});
+    };
+    rebuildRef.current = build;
+    retimeRef.current = () => {
+      const next = live.current.timeOfDay ?? getTimeOfDay();
+      if (next === tod) return;
+      tod = next;
+      if (!reduced) view.crossfade(canvas);
+      build();
+    };
     // nothing to draw while the window is scrolled away
     const io = new IntersectionObserver(([e]) => {
       visible = e.isIntersecting;
@@ -193,7 +229,11 @@ export function PondScene(props: Props) {
         const x = sceneX(e,r);
         const delta = x-drag.x;
         if (Math.abs(delta)>2) drag.moved=true;
-        pan=clamp(pan-delta,-Math.abs(view.padX(st.current.count)-view.padX(st.current.haviPad)),Math.abs(view.padX(st.current.count)-view.padX(0)));
+        // the view can be dragged over the trail, from home to the newest pad
+        // (the trail runs either way on screen, so take its ends as they lie)
+        const ends=[view.padX(0),view.padX(st.current.count)];
+        const here=view.padX(st.current.haviPad);
+        pan=clamp(pan-delta,Math.min(...ends)-here,Math.max(...ends)-here);
         drag.x=x;
         return;
       }
@@ -380,6 +420,16 @@ export function PondScene(props: Props) {
       viewRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    swapRef.current();
+  }, [props.biome]);
+  useEffect(() => {
+    retimeRef.current();
+  }, [props.timeOfDay]);
+  useEffect(() => {
+    rebuildRef.current();
+  }, [props.bottomClear]);
 
   // Absolute, so it fills its box however that box gets its height (a flex
   // share, a min-height or the tour's panel), not only a definite height.

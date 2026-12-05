@@ -16,7 +16,7 @@ test("Saudi midnight is a single absolute launch instant, with a separate unread
   assert.equal(groupStudyAvailable(launch - 1), false);
   assert.equal(groupStudyAvailable(launch), true);
   assert.equal(groupStudyAvailable(launch + 1), true);
-  assert.equal(whatsNewVersion(false), 6); assert.equal(whatsNewVersion(true), 7);
+  assert.equal(whatsNewVersion(false, false), 6); assert.equal(whatsNewVersion(true, false), 7);
 });
 
 test("email allowances follow actual free usage, preserve reservations and fail closed", () => {

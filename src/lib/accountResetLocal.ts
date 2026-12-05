@@ -1,5 +1,6 @@
 import type { DataRecoveryState } from "./accountReset";
 import { currentDataGeneration } from "./accountReset";
+import { NOTES_DATABASE_VERSION, upgradeNotesDatabase } from "./notes/notesDatabase";
 
 interface StoredRow { key: IDBValidKey; value: Record<string, unknown> | Blob }
 interface DeviceData { libraries: StoredRow[]; assets: StoredRow[]; tracks: StoredRow[]; files: StoredRow[]; preferences: [string, string][] }
@@ -9,21 +10,24 @@ const ARCHIVE_DB = "haven-account-recovery";
 const empty = (): DeviceData => ({ libraries: [], assets: [], tracks: [], files: [], preferences: [] });
 function open(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const r = name === "haven-notes" || name === "haven-study-audio" ? indexedDB.open(name, 2) : indexedDB.open(name);
+    const r = name === "haven-notes" ? indexedDB.open(name, NOTES_DATABASE_VERSION) : name === "haven-study-audio" ? indexedDB.open(name, 2) : indexedDB.open(name);
     let blocked = false;
     r.onupgradeneeded = () => {
       if (name === ARCHIVE_DB) { r.result.createObjectStore("snapshots", { keyPath: "id" }); r.result.createObjectStore("meta", { keyPath: "account" }); }
-      if (name === "haven-notes") {
-        if (!r.result.objectStoreNames.contains("libraries")) r.result.createObjectStore("libraries", { keyPath: "scope" });
-        if (!r.result.objectStoreNames.contains("assets")) r.result.createObjectStore("assets", { keyPath: ["scope", "id"] });
-      }
+      if (name === "haven-notes") upgradeNotesDatabase(r.result, r.transaction);
       if (name === "haven-study-audio") {
         if (!r.result.objectStoreNames.contains("tracks")) r.result.createObjectStore("tracks", { keyPath: "id" });
         if (!r.result.objectStoreNames.contains("files")) r.result.createObjectStore("files");
       }
     };
     r.onblocked = () => { blocked = true; reject(Error("local_recovery_blocked")); };
-    r.onerror = () => reject(r.error ?? Error("local_recovery_failed"));
+    r.onerror = () => {
+      // A database newer than this copy of the app opens as it is.
+      if (r.error?.name !== "VersionError") { reject(r.error ?? Error("local_recovery_failed")); return; }
+      const existing = indexedDB.open(name);
+      existing.onerror = () => reject(existing.error ?? Error("local_recovery_failed"));
+      existing.onsuccess = () => { existing.result.onversionchange = () => existing.result.close(); resolve(existing.result); };
+    };
     r.onsuccess = () => { if (blocked) r.result.close(); else { r.result.onversionchange = () => r.result.close(); resolve(r.result); } };
   });
 }

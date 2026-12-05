@@ -77,7 +77,7 @@ export interface StudyTransport {
   endSitting?(groupId: string): Promise<unknown>;
   /** false when the tap came too soon after my last one. */
   poke(groupId: string, targetUserId: string, tapId: string): Promise<boolean>;
-  openChannel(topic: string, myId: string, handlers: ChannelHandlers): Promise<StudyChannel>;
+  openChannel(topic: string, myId: string, handlers: ChannelHandlers, mode?: "realtime" | "cloudflare"): Promise<StudyChannel>;
 }
 
 /** The browser around the page (replaced in tests). */
@@ -419,7 +419,7 @@ export function createGroupSession(
             }, delay);
           }
         },
-      })
+      }, state.group.transport ?? "realtime")
       .then(
         (ch) => {
           if (!live()) {

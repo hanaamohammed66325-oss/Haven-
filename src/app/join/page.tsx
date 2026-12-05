@@ -1,4 +1,5 @@
 "use client";
+import { publicAppOrigin } from "@/lib/native/platform";
 import { useGroupStudyEnabled } from "@/components/useGroupStudyEnabled";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -67,7 +68,7 @@ function Join() {
         <h2 className="font-semibold">{t("study_inviteHaveApp")}</h2>
         <p style={{ color: "var(--color-muted)" }}>{t("study_inviteHaveAppHint")}</p>
         <Press lift="none" className="haven-btn self-start rounded-xl px-4 py-2 text-sm font-medium" onClick={async () => {
-          try { await navigator.clipboard.writeText(`${window.location.origin}${joinPath(token.toLowerCase())}`); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { /* the address bar holds the link */ }
+          try { await navigator.clipboard.writeText(`${publicAppOrigin()}${joinPath(token.toLowerCase())}`); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { /* the address bar holds the link */ }
         }}>{copied ? t("study_copied") : t("study_copyLink")}</Press>
       </section>
       <p>{t("study_inviteSignIn")}</p><PressLink lift="none" className="haven-btn rounded-xl p-3" href="/signin">{t("authSignIn")}</PressLink>

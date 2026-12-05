@@ -84,17 +84,21 @@ export function PomodoroSettings({ settings, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const dur = (m: number) => spokenDuration(m, t);
   const lines = "flex flex-col divide-y divide-[var(--color-border)]";
+  const chip = t("pom_settingsChip", { focus: dur(settings.focusMinutes), rest: dur(settings.shortBreakMinutes) });
 
   return (
     <>
       <InteractionButton
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
+        aria-label={chip}
+        title={chip}
+        data-settings-chip
         className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors hover:bg-white/10"
         style={GLASS}
       >
         <SlidersHorizontal size={14} />
-        {t("pom_settingsChip", { focus: dur(settings.focusMinutes), rest: dur(settings.shortBreakMinutes) })}
+        <span data-settings-chip-text>{chip}</span>
       </InteractionButton>
 
       <Modal open={open} onClose={() => setOpen(false)} title={t("pom_settings")} variant="sheet">

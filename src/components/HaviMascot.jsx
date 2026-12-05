@@ -19,6 +19,7 @@
  */
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useSubscription } from "@/lib/subscription";
 import { canUseHavi } from "@/lib/premium";
 import { useStore } from "@/store";
@@ -341,8 +342,8 @@ function offsetFor(activity) {
  * one frame of `activity` at tick `t` (ticks run ~8 a second), and the bob and
  * tilt that go with it, in CSS px and degrees.
  */
-export function drawHaviFrame(canvas, activity, t) {
-  drawFrame(canvas, activity, t);
+export function drawHaviFrame(canvas, activity, t, cosmetics = []) {
+  drawFrame(canvas, activity, t, cosmetics.length ? { cosmetics: orderedCosmetics(cosmetics) } : undefined);
 }
 export function haviMotion(activity, t) {
   return { y: Math.max(-6, Math.min(6, bobFor(activity, t))), rotate: rotFor(activity, t) };
@@ -455,23 +456,23 @@ export default function HaviMascot({
   const bodyH = (size * GRID_H) / GRID_W; // displayed height of the body
   const perchOff = bodyH * 0.62;          // how far above the card edge he sits
 
-  /* ---------------- scope (global page vs. demo container) ----------------
-     When `scopeRef` is set, everything is measured relative to that scrolling
-     container instead of the document/window, so the demo instance lives inside
-     the modal and can't wander onto the page behind it. With no scope these
-     collapse to the original document/window behaviour, so the app instance is
-     unchanged. */
-  const qroot = useCallback(() => scopeRef?.current || document, [scopeRef]);
+  // A touch that starts on Havi must belong to the same scroll container
+  // as his card. The demo already supplies its own containing element.
+  const scrollScope = useCallback(() => {
+    if (scopeRef) return scopeRef.current;
+    const parent = containerRef.current?.parentElement;
+    if (parent?.isConnected) return parent.matches("[data-workspace-scroller]") ? parent : null;
+    return document.querySelector("[data-workspace-scroller]");
+  }, [scopeRef]);
+  const qroot = useCallback(() => scrollScope() || document, [scrollScope]);
   const metrics = useCallback(() => {
-    const el = scopeRef?.current;
+    const el = scrollScope();
     if (el) {
-      const rr = el.getBoundingClientRect();
-      // ox/oy: the container's top-left in viewport coords.
-      // sx/sy: its scroll offset. vw/vh: its inner (visible) size.
-      return { ox: rr.left, oy: rr.top, sx: el.scrollLeft, sy: el.scrollTop, vw: el.clientWidth, vh: el.clientHeight };
+      const r = el.getBoundingClientRect();
+      return { ox: r.left + el.clientLeft, oy: r.top + el.clientTop, sx: el.scrollLeft, sy: el.scrollTop, vw: el.clientWidth, vh: el.clientHeight };
     }
     return { ox: 0, oy: 0, sx: window.scrollX, sy: window.scrollY, vw: window.innerWidth, vh: window.innerHeight };
-  }, [scopeRef]);
+  }, [scrollScope]);
 
   /** Current page is on the never-show list (e.g. the public landing page).
       Checked at ACTION time — not just on entrance — so no trigger (a click
@@ -528,12 +529,40 @@ export default function HaviMascot({
     return r.width > 0 && r.height > 0;
   }, []);
 
+  /** Is there free room above this card corner, with no words under his body?
+   *  He stands in front of a heading otherwise (split panes, Hanaa 2026-11-12). */
+  const roomAbove = useCallback((el, corner) => {
+    const r = el.getBoundingClientRect();
+    const x0 = corner === "left" ? r.left + 10 : r.right - size - 10;
+    const near = (box, x, y) => x >= box.left - 4 && x <= box.right + 4 && y >= box.top - 4 && y <= box.bottom + 4;
+    for (const fy of [0.15, 0.45]) {
+      const y = r.top - perchOff + bodyH * fy;
+      for (const fx of [0.15, 0.5, 0.85]) {
+        const x = x0 + size * fx;
+        const hit = document.elementsFromPoint(x, y).find((n) => !containerRef.current?.contains(n) && !n.closest("[data-havi-companion]"));
+        if (!hit || el.contains(hit)) continue;
+        if (hit.closest("button, a, input, select, textarea, [role='button'], label")) return false;
+        for (const node of hit.childNodes) {
+          if (node.nodeType !== 3 || !node.textContent.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          if ([...range.getClientRects()].some((box) => near(box, x, y))) return false;
+        }
+      }
+    }
+    return true;
+  }, [size, bodyH, perchOff]);
+
+  const hasRoom = useCallback((el) => roomAbove(el, "left") || roomAbove(el, "right"), [roomAbove]);
+
   /** Is this element a legitimate place to perch? */
   const isValidCard = useCallback((el) => {
-    if (!el || el.offsetParent === null) return false;
+    if (!el || el.offsetParent === null || !qroot().contains(el)) return false;
     // never sit on navigation chrome — that's how he ended up over the logo
     if (el.closest("nav, aside, header, footer, [role='navigation'], [data-havi-avoid]"))
       return false;
+    // Notes keeps its own Havi; in a split he never steps into the Notes pane.
+    if (el.closest("[data-notes-shell]")) return false;
     // never sit inside decorative artwork / marketing mockups
     if (
       el.closest(
@@ -551,8 +580,16 @@ export default function HaviMascot({
     if (r.top < m.oy + 70) return false; // too close to the top -> he'd get clipped
     if (r.top > m.oy + m.vh - 60) return false;
     if (r.bottom < m.oy + 90) return false;
+    // Inside the Study workspace the page scrolls in its own pane: he needs the
+    // same room above the card inside that pane, never over its header or the
+    // workspace bar (split screen, Hanaa 2026-11-12).
+    const pane = el.closest("[data-workspace-scroller]");
+    if (pane) {
+      const p = pane.getBoundingClientRect();
+      if (r.top < p.top + 70 || r.top > p.bottom - 60 || r.left < p.left || r.right > p.right) return false;
+    }
     return true;
-  }, [metrics]);
+  }, [metrics, qroot]);
 
   const findCardEl = useCallback(
     (role) => {
@@ -568,7 +605,7 @@ export default function HaviMascot({
   const allCards = useCallback(() => {
     const tagged = Array.from(
       qroot().querySelectorAll("[data-havi-role], [data-havi-card], [data-havi-course-id]")
-    ).filter(isValidCard);
+    ).filter(isValidCard).filter(hasRoom);
     if (tagged.length) return tagged;
 
     // auto-detect card-like boxes on untagged pages
@@ -589,8 +626,8 @@ export default function HaviMascot({
        on inner rows (a form row inside a card), which looked like he was
        floating in the middle of the card instead of on its edge. */
     const tops = out.filter((el) => !out.some((o) => o !== el && o.contains(el)));
-    return tops.length ? tops : out;
-  }, [isValidCard, qroot]);
+    return (tops.length ? tops : out).filter(hasRoom);
+  }, [isValidCard, qroot, hasRoom]);
 
   /* only cards currently on screen — so he never acts off-view */
   const visibleCards = useCallback(() => {
@@ -672,11 +709,12 @@ export default function HaviMascot({
         preferred === "left" ? ["left", "right"] : ["right", "left"];
       for (const c of order) {
         const { top, left } = coordsFor(el, c);
-        if (!spotIsBlocked(top, left)) return c;
+        if (!spotIsBlocked(top, left) && roomAbove(el, c)) return c;
       }
+      for (const c of order) if (roomAbove(el, c)) return c;
       return order[0]; // both blocked — take the preferred one anyway
     },
-    [coordsFor, spotIsBlocked]
+    [coordsFor, spotIsBlocked, roomAbove]
   );
 
   const perch = useCallback(
@@ -734,9 +772,9 @@ export default function HaviMascot({
     busyRef.current = false;
     walkRef.current = null; // never keep walking while resting/asleep
     emergeRef.current = null;
-    // the card he's on must still be valid, otherwise find a new one
+    // Visibility matters when choosing a perch, not when keeping one.
     const el = targetElRef.current;
-    if (!isValidCard(el)) {
+    if (!isStillValid(el)) {
       const c = randomCard();
       if (!c) {
         setVisible(false);
@@ -760,7 +798,7 @@ export default function HaviMascot({
     restingActivity,
     restMinMs,
     restMaxMs,
-    isValidCard,
+    isStillValid,
     coordsFor,
     setPosition,
   ]);
@@ -1362,8 +1400,9 @@ export default function HaviMascot({
           let nx = posRef.current.left + w.dir * w.speed;
           let hitEdge = false;
           const r = el.getBoundingClientRect();
-          const minX = r.left + window.scrollX + 6;
-          const maxX = r.right + window.scrollX - size - 6;
+          const m = metrics();
+          const minX = r.left - m.ox + m.sx + 6;
+          const maxX = r.right - m.ox + m.sx - size - 6;
           if (nx <= minX) {
             nx = minX;
             hitEdge = true;
@@ -1440,7 +1479,7 @@ export default function HaviMascot({
   }
   if (!visible) return null;
 
-  return (
+  const mascot = (
     <div
       ref={containerRef}
       style={{
@@ -1480,4 +1519,6 @@ export default function HaviMascot({
       )}
     </div>
   );
+  const pane = scopeRef ? null : document.querySelector("[data-workspace-scroller]");
+  return pane ? createPortal(mascot, pane) : mascot;
 }

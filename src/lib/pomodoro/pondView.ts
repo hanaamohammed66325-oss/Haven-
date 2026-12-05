@@ -62,6 +62,9 @@ export interface PondInput {
   haviPad: number; // the far bank is laid out so its groves face this pad
   reducedMotion: boolean;
   rtl: boolean; // the row runs right → left
+  /** CSS px at the bottom taken by the page's own controls (a short split pane):
+   *  the pads rise just enough to stay clear of them; a tall window is unchanged. */
+  bottomClear?: number;
 }
 
 export interface TrailPad {
@@ -196,6 +199,7 @@ export class PondView {
     this.anchor = w < 640 ? 0.3 : 0.36;
     this.hz = Math.round(h * HORIZON);
     this.padY0 = this.hz + (h - this.hz) * 0.56;
+    if (inp.bottomClear) this.padY0 = Math.max(this.hz + 16 * this.u, Math.min(this.padY0, h - inp.bottomClear - this.padRx(0) * 0.3 - 10 * this.u));
     this.pal = lakePalette(tod);
     this.sky = SKY_PALETTES[tod];
     this.light =
@@ -211,6 +215,10 @@ export class PondView {
     this.buildSky();
     this.buildCorners();
     this.layoutHud();
+    // Pads lifted in a short pane: if Havi would stand in front of the task chip,
+    // he moves out to the side of the row instead (tall windows never get here).
+    const usual = this.hz + (h - this.hz) * 0.56;
+    if (this.padY0 < usual && this.padY0 - 70 * this.u < this.hudBox.chipTop + HUD_CHIP) this.anchor = w < 640 ? 0.13 : 0.2;
     release(this.strip?.c);
     release(this.oldStrip?.c);
     this.strip = this.oldStrip = undefined;
@@ -1506,7 +1514,7 @@ function drawLily(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
 }
 
 // Soft rounded ridges, fading into the sky.
-function ridge(g: CanvasRenderingContext2D, w: number, hz: number, off: number, amp: number, period: number, seed: number, color: string) {
+export function ridge(g: CanvasRenderingContext2D, w: number, hz: number, off: number, amp: number, period: number, seed: number, color: string) {
   g.beginPath();
   g.moveTo(0, hz);
   for (let x = 0; x <= w + 12; x += 12) {
@@ -1519,7 +1527,7 @@ function ridge(g: CanvasRenderingContext2D, w: number, hz: number, off: number, 
   g.fill();
 }
 
-function fourPointStar(g: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+export function fourPointStar(g: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
   const inner = r * 0.34;
   g.beginPath();
   for (let k = 0; k < 8; k++) {
@@ -1533,7 +1541,7 @@ function fourPointStar(g: CanvasRenderingContext2D, cx: number, cy: number, r: n
 
 // A big golden crescent in a soft glow. No ink outline (like the sun): the stars
 // and the sky show through the part of the disc that is cut away.
-function drawMoon(g: CanvasRenderingContext2D, mx: number, my: number, R: number) {
+export function drawMoon(g: CanvasRenderingContext2D, mx: number, my: number, R: number) {
   const glo = g.createRadialGradient(mx, my, R * 0.4, mx, my, R * 3);
   glo.addColorStop(0, "rgba(244,205,110,0.26)");
   glo.addColorStop(0.5, "rgba(244,199,78,0.07)");
@@ -1560,7 +1568,7 @@ function drawMoon(g: CanvasRenderingContext2D, mx: number, my: number, R: number
 
 // A soft cartoon sun: short hand-drawn rays by day, a big warm glow at sunset.
 // No ink outline: a glowing disc with a lighter heart.
-function drawSun(g: CanvasRenderingContext2D, x: number, y: number, R: number, fill: string, glow: string, evening: boolean, t: number) {
+export function drawSun(g: CanvasRenderingContext2D, x: number, y: number, R: number, fill: string, glow: string, evening: boolean, t: number) {
   if (evening) {
     const glo = g.createRadialGradient(x, y, R * 0.5, x, y, R * 4);
     glo.addColorStop(0, "rgba(255,196,120,0.4)");
@@ -1601,7 +1609,7 @@ function drawSun(g: CanvasRenderingContext2D, x: number, y: number, R: number, f
 }
 
 // A soft white cloud (the one we rise into), in radial puffs.
-function softCloud(night: boolean): HTMLCanvasElement {
+export function softCloud(night: boolean): HTMLCanvasElement {
   const S = 320;
   const [c, g] = makeCanvas(S, S * 0.6);
   const base = night ? "148,163,182" : "255,255,255";

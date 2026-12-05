@@ -7,6 +7,7 @@ import { InteractionButton } from "./motion/Interaction";
 import { Card } from "./Card";
 import { useStore } from "@/store";
 import { useT } from "@/i18n";
+import { useOptionalPomodoroSession } from "./pomodoro/PomodoroSessionProvider";
 import { toISODate } from "@/lib/dates";
 import { NewSemesterForm } from "./NewSemesterForm";
 import { semestersWithoutRows } from "@/lib/db";
@@ -25,6 +26,7 @@ function dateLabel(value: string | null, language: "ar" | "en") {
 export function SemesterSwitcher() {
   const { t } = useT();
   const router = useRouter();
+  const session = useOptionalPomodoroSession();
   const { language, semester, semesterOptions, activeSemesterId, currentSemesterManualId,
     openSemester, returnToActiveSemester, setCurrentSemester,
     useAutomaticCurrentSemester, authStatus, accountId } = useStore();
@@ -32,6 +34,7 @@ export function SemesterSwitcher() {
   const [newOpen, setNewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [sessionBlocked, setSessionBlocked] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const selectedId = semester.id ?? "";
 
@@ -54,6 +57,11 @@ export function SemesterSwitcher() {
 
   async function choose(id: string) {
     if (id === selectedId || busy) return;
+    if (session && session.timer.phase !== "idle") {
+      setSessionBlocked(true);
+      return;
+    }
+    setSessionBlocked(false);
     if (id === activeSemesterId) {
       returnToActiveSemester();
       return;
@@ -73,6 +81,11 @@ export function SemesterSwitcher() {
 
   async function makeCurrent(id: string) {
     if (busy) return;
+    if (session && session.timer.phase !== "idle") {
+      setSessionBlocked(true);
+      return;
+    }
+    setSessionBlocked(false);
     setBusy(true);
     setError(false);
     try {
@@ -85,6 +98,11 @@ export function SemesterSwitcher() {
 
   async function useDates() {
     if (busy) return;
+    if (session && session.timer.phase !== "idle") {
+      setSessionBlocked(true);
+      return;
+    }
+    setSessionBlocked(false);
     setBusy(true);
     setError(false);
     try {
@@ -99,7 +117,7 @@ export function SemesterSwitcher() {
   const visibleOptions = semesterOptions.filter((item) => !hidden.has(item.id));
 
   return (
-    <Card id="semesters" className="mb-6" style={{ borderColor: "var(--color-border)" }}>
+    <Card id="semesters" className="mb-6" style={{ borderColor: "var(--color-border)" }} data-tour="profile-semesters">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em]" style={{ color: "var(--color-primary)" }}>
@@ -128,6 +146,7 @@ export function SemesterSwitcher() {
         <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
           <div className="grid gap-2">
             {error && <p role="alert" className="text-sm" style={{ color: "var(--color-danger)" }}>{t("semesterActionError")}</p>}
+            {sessionBlocked && <p role="alert" className="text-sm" style={{ color: "var(--color-danger)" }}>{t("semesterHistorySessionActive")}</p>}
             {visibleOptions.length === 0 ? (
               <p className="text-sm" style={{ color: "var(--color-text-muted)" }}>{t("semesterSwitcherEmpty")}</p>
             ) : visibleOptions.map((item) => {

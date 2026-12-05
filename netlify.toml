@@ -4,6 +4,9 @@
 
 [build.environment]
   NETLIFY_NEXT_PLUGIN_SKIP = "true"
+  # Shared planner live updates (planner room on the haven-edge Worker). Group study rooms follow each
+  # group's server-side transport, and Notes cloud sync also needs NEXT_PUBLIC_NOTES_CLOUD_SYNC_ENABLED (unset here).
+  NEXT_PUBLIC_CLOUDFLARE_API_URL = "https://haven-edge.hanaamohammed66325.workers.dev"
 
 # Security headers — applied to every response.
 [[headers]]

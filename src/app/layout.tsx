@@ -5,6 +5,7 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 import HaviMascot from "@/components/HaviMascot";
 import { HaviGpaNote } from "@/components/HaviGpaNote";
+import { HaviFeatureNote } from "@/components/HaviFeatureNote";
 import RegisterSW from "@/components/RegisterSW";
 import EnglishDigits from "@/components/EnglishDigits";
 import InstallPrompt from "@/components/InstallPrompt";
@@ -123,7 +124,7 @@ export default function RootLayout({
         <SubscriptionProvider>
           <Providers>
             {children}
-            <OutsideNotes><HaviMascot /><HaviGpaNote /></OutsideNotes>
+            <OutsideNotes><HaviMascot /><HaviGpaNote /><HaviFeatureNote /></OutsideNotes>
           </Providers>
         </SubscriptionProvider>
         {/* PWA: register the worker (production only) and offer the install

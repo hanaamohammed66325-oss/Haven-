@@ -19,7 +19,9 @@ import { NotifScheduler } from "./NotifScheduler";
 import { ReturnNudge } from "./ReturnNudge";
 import { ReferralSurvey } from "./ReferralSurvey";
 import { ReferralRewardModal } from "./ReferralRewardModal";
-import { Onboarding } from "./Onboarding";
+import { TourHost } from "./tour/TourHost";
+import { TourSandbox } from "./tour/TourSandbox";
+import { useTourState } from "@/lib/tour/state";
 import { WhatsNewModal } from "./WhatsNewModal";
 import { SetupCheck } from "./SetupCheck";
 import { TermCheck } from "./TermCheck";
@@ -33,6 +35,8 @@ import { useStore } from "@/store";
 import { runPushAutoHeal } from "@/lib/pushHealthCheck";
 import { logEvent } from "@/lib/db";
 import { NOTES_ENABLED } from "@/lib/featureFlags";
+import { StudyWorkspace } from "./workspace/StudyWorkspace";
+import { PomodoroSessionProvider } from "./pomodoro/PomodoroSessionProvider";
 
 const STORAGE_KEY = "haven-sidebar-collapsed";
 
@@ -44,8 +48,9 @@ const isScenePage = (path: string | null) => !!path && SCENE_PAGES.some((p) => p
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t, lang } = useT();
-  const { hydrated, loadFailed, historicalSemesterId } = useStore();
+  const { hydrated, loadFailed, accountId, historicalSemesterId } = useStore();
   const pathname = usePathname();
+  const tour = useTourState();
   const [collapsed, setCollapsed] = useState(false);
   // Mobile nav drawer (< lg). The desktop rail hides itself below lg and this
   // slide-in panel — the same Sidebar content — takes over.
@@ -80,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void logEvent("app_open", { standalone });
   }, []);
   useEffect(() => {
-    if (pathname) void logEvent("page_view", { path: pathname });
+    if (pathname) void logEvent("page_view", { path: pathname }); // no-op during the tour
   }, [pathname]);
 
   // Close the drawer whenever the route changes, so tapping a nav item both
@@ -88,6 +93,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setDrawerOpen(false);
   }, [pathname]);
+  // A page picked from the menu during the tour is explained in place: close the menu.
+  useEffect(() => {
+    const close = () => setDrawerOpen(false);
+    window.addEventListener("haven:tour-page", close);
+    return () => window.removeEventListener("haven:tour-page", close);
+  }, []);
 
   // NavigationDrawer owns the scroll lock and keys through its exit animation.
 
@@ -150,21 +161,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const notes = NOTES_ENABLED && (pathname === '/notes' || !!pathname?.startsWith('/notes/'));
   const scene = notes || isScenePage(pathname);
   return (
-    <div className="flex min-h-dvh">
+    <PomodoroSessionProvider key={accountId ?? 'signed-out'}><div className="haven-app-shell">
       {/* Desktop sidebar rail — hides itself below lg via its own classes */}
-      <Sidebar collapsed={collapsed} onToggle={toggle} />
+      <Sidebar collapsed={collapsed} onToggle={toggle} workspaceReturn />
 
       {/* Mobile nav drawer (< lg): backdrop + slide-in panel */}
-      <NavigationDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} label={t("openMenu")} rtl={lang === "ar"}>
-        <Sidebar mobile collapsed={false} onToggle={() => setDrawerOpen(false)} />
+      <NavigationDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} label={t("openMenu")} rtl={lang === "ar"} className="lg:hidden haven-nav-drawer">
+        <Sidebar mobile collapsed={false} onToggle={() => setDrawerOpen(false)} workspaceReturn />
       </NavigationDrawer>
 
-      <main data-notes-shell={notes || undefined} className={`haven-main flex-1 min-w-0 ${scene ? "flex flex-col" : ""}`} style={notes ? { height: '100dvh', minHeight: 0, overflow: 'hidden' } : undefined}>
+      <main data-notes-shell={notes || undefined} className="haven-main flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden">
         {/* Mobile top bar (< lg) — hamburger + brand */}
         <div className="haven-topbar lg:hidden sticky top-0 z-30 flex items-center gap-2 px-3">
           <InteractionButton
             type="button"
             onClick={() => setDrawerOpen(true)}
+            data-tour-menu
             aria-label={t("openMenu")}
             className="inline-flex items-center justify-center h-11 w-11 rounded-xl"
             style={{ color: "var(--color-ink)" }}
@@ -181,37 +193,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <HistoricalSemesterBar />
 
-        {/* Generous bottom padding (+ safe-area inset) so content never touches
-            the viewport edge / hides under the phone home indicator in the PWA.
-            Top/side padding is unchanged from before; only the bottom grew. */}
-        {scene ? (
-          <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        <StudyWorkspace overlays={<>{!historicalSemesterId && <><NotifScheduler />
+          {!tour.active && <><ReminderToast />
+          <GroupStartCard />
+          <AchievementToast />
+          <WeeklyReportModal />
+          <WhatsNewModal />
+          <SetupCheck />
+          <TermCheck />
+          <SemesterEndPrompt />
+          <ReturnNudge />
+          <ReferralSurvey />
+          <ReferralRewardModal /></>}</>}</>}>{scene ? (
+          <div className="flex min-h-0 flex-1 flex-col"><TourSandbox>{children}</TourSandbox></div>
         ) : (
           <>
-            <div className="mx-auto w-full max-w-[1600px] px-5 pt-6 sm:px-6 sm:pt-8 md:px-10 md:pt-12 pb-12">
+            <div className="haven-page-content mx-auto w-full max-w-[1600px] px-5 pt-6 sm:px-6 sm:pt-8 md:px-10 md:pt-12 pb-12">
               <EarlyAccessBanner />
               <TrialBanner />
-              {children}
+              <TourSandbox>{children}</TourSandbox>
             </div>
             <Footer />
           </>
-        )}
+        )}</StudyWorkspace>
+        {/* Outside the workspace overlays: those unmount on Notes, and the tour must keep running there. */}
+        {!historicalSemesterId && <TourHost />}
       </main>
-      {!notes && !historicalSemesterId && <><ReminderToast />
       <StudyReturnLifecycle />
-      <GroupStartCard />
-      <StudyAwardSync />
-      <AchievementToast />
-      <WeeklyReportModal />
-      <NotifScheduler />
-      <Onboarding />
-      <WhatsNewModal />
-      <SetupCheck />
-      <TermCheck />
-      <SemesterEndPrompt />
-      <ReturnNudge />
-      <ReferralSurvey />
-      <ReferralRewardModal /></>}
-    </div>
+      {!historicalSemesterId && <StudyAwardSync />}
+    </div></PomodoroSessionProvider>
   );
 }

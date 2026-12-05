@@ -58,7 +58,7 @@ export function StudyGroupsMenu({ open, onToggle, onClose, disabled, soon = fals
   }, [shown, dir]);
 
   return <MotionRoot><div className="pointer-events-auto relative">
-    <Press ref={trigger} disabled={disabled} aria-label={t("study_title")} aria-expanded={shown} aria-controls="study-groups-menu"
+    <Press data-tour="study-menu" ref={trigger} disabled={disabled} aria-label={t("study_title")} aria-expanded={shown} aria-controls="study-groups-menu"
       onClick={onToggle} className="flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm disabled:opacity-50 sm:w-auto sm:px-3" style={GLASS}>
       <Users size={17} className="sm:hidden" />
       <span className="hidden whitespace-nowrap sm:inline">{t("study_title")}</span>

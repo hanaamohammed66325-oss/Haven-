@@ -14,49 +14,28 @@ import { TimerControls } from "@/components/pomodoro/TimerControls";
 import { TaskPicker } from "@/components/pomodoro/TaskPicker";
 import { PomodoroSettings } from "@/components/pomodoro/PomodoroSettings";
 import { PomodoroStats } from "@/components/pomodoro/PomodoroStats";
-import type { AchievementSemester } from "@/lib/pomodoro/achievementHistory";
 import { StudyAudioControls } from "@/components/pomodoro/StudyAudioControls";
-import { useStudyAudio } from "@/components/pomodoro/useStudyAudio";
+import { PomodoroSessionBoundary, usePomodoroSession } from "@/components/pomodoro/PomodoroSessionProvider";
+import { useStudyWorkspace, WorkspaceSplitButton, WorkspaceBackgroundButton } from "@/components/workspace/StudyWorkspace";
 import { Modal } from "@/components/Modal";
 import { GLASS, ACTION } from "@/components/pomodoro/glass";
 import type { HudBox } from "@/lib/pomodoro/pondView";
 import {
-  createInitialTimer,
-  startFocus,
-  startBreak,
-  pause as pauseTimer,
-  resume as resumeTimer,
-  completeFocus,
-  abandon as abandonTimer,
   formatClock,
   phaseOf,
   progress as timerProgress,
-  type TimerState,
 } from "@/lib/pomodoro/timerEngine";
-import type { PomodoroSettings as PomSettings } from "@/types";
-import { focusTasks, isTaskKey, plannerIdOf, type FocusTask, type FocusTaskKind } from "@/lib/pomodoro/focusTasks";
+import { type FocusTaskKind } from "@/lib/pomodoro/focusTasks";
 import { fallbackColor } from "@/lib/pomodoro/colors";
 import type { TranslationKey } from "@/i18n/translations/en";
-import { semesterProgress } from "@/lib/grades";
 import { spokenDuration } from "@/lib/format";
-import { toISODate } from "@/lib/dates";
 import { POMODORO_ENABLED } from "@/lib/featureFlags";
 import { StudyGroupsMenu } from "@/components/study/StudyGroupsMenu";
+import { WorldPicker } from "@/components/pomodoro/WorldPicker";
+import { shownWorld, worldInfo } from "@/lib/pomodoro/worlds";
 
-import { setSoloStudyActive } from "@/lib/study/solo";
 import { ComingSoon } from "@/components/ComingSoon";
 import layoutCss from "@/components/pomodoro/PomodoroLayout.module.css";
-import { onAccountDataQuiesce } from "@/lib/accountReset";
-
-function fireNotif(title: string, body: string, tag: string) {
-  if (typeof window === "undefined" || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
-  try {
-    new Notification(title, { body, tag, icon: "/icons/icon-192.png" });
-  } catch {
-    // ignore
-  }
-}
 
 // The line under the timer on a break: the calm green of rest.
 const BREAK_COLOR = "#7fd6a8";
@@ -72,64 +51,59 @@ const ASK: Record<FocusTaskKind, { q: TranslationKey; yes: TranslationKey; later
 // the pad species + flower type (so every subject always grows the same plant).
 
 export default function PomodoroPage() {
+  return <PomodoroSessionBoundary><PomodoroContent /></PomodoroSessionBoundary>;
+}
+
+function PomodoroContent() {
   const groupsAvailable = useGroupStudyEnabled();
-  const audio = useStudyAudio();
+  const { timer, audio, focusKey, setFocusKey, currentWeek, tasks, focusTask, focusCourseId,
+    ask, setAsk, doneNote, setDoneNote, skipEstimate, setSkipEstimate, celebrateSignal, witherSignal,
+    onStart, onPause, onResume, onAbandon, onSkipBreak, markDone, undoDone } = usePomodoroSession();
+  const workspace = useStudyWorkspace();
   const [groupsOpen, setGroupsOpen] = useState(false);
   const store = useStore();
   const {
     hydrated,
     courses,
-    planner,
     semester,
     pomodoroSettings,
     pomodoroStats,
     taskFocus,
     setPomodoroSettings,
-    recordPomodoroComplete,
-    recordPomodoroAbandon,
     setTaskFocus,
-    updatePlannerNote,
   } = store;
   const { t } = useT();
   const { sub, profile } = useSubscription();
   const showHavi = canUseHavi(profile, sub);
 
-  const [timer, setTimer] = useState<TimerState>(createInitialTimer);
-  const { idle, onBreak, running, pausedFocus, breakWaiting, inSession } = phaseOf(timer);
-  useEffect(() => {
-    setSoloStudyActive(inSession);
-    return () => setSoloStudyActive(false);
-  }, [inSession]);
+  const { idle, onBreak, pausedFocus, breakWaiting, inSession } = phaseOf(timer);
   // the time left shows in the browser tab while a session or break is on
   usePageTitle("nav_pomodoro", { prefix: idle ? null : formatClock(timer.secondsRemaining) });
-  const [celebrateSignal, setCelebrateSignal] = useState(0);
-  const [witherSignal, setWitherSignal] = useState(0);
   const [notifBanner, setNotifBanner] = useState(false);
   const [groveOpen, setGroveOpen] = useState(false);
   // "your lake" opens once the pond's camera has risen into the clouds
   const [lifted, setLifted] = useState(false);
   const openLake = useCallback(() => setGroveOpen(true), []);
-  // What the session is spent on: "" (general), a course id, or a task key.
-  const [focusKey, setFocusKey] = useState("");
-  const currentWeek = useMemo(() => semesterProgress(semester).currentWeek, [semester]);
-  const tasks = useMemo(
-    () => focusTasks(courses, planner.notes, currentWeek, taskFocus),
-    [courses, planner.notes, currentWeek, taskFocus],
-  );
-  const focusTask = isTaskKey(focusKey) ? (tasks.find((x) => x.key === focusKey) ?? null) : null;
-  const focusCourseId = focusTask ? focusTask.courseId : focusKey || null;
-  const focus = { courseId: focusCourseId, task: focusTask?.key ?? null };
-  const focusRef = useRef(focus);
-  focusRef.current = focus;
-  // After a session on a task: "is it done?" (its key), then what was saved.
-  const [ask, setAsk] = useState<string | null>(null);
-  const [doneNote, setDoneNote] = useState<{ task: FocusTask; estimate?: number; actual: number } | null>(null);
-  const [skipEstimate, setSkipEstimate] = useState<string[]>([]);
   // where the sky draws the timer (the task chip goes under it)
   const [hudBox, setHudBox] = useState<HudBox | null>(null);
+  // The pads stay above the start button and session settings, even in a short
+  // split pane (Hanaa, 2026-11-12); a tall window keeps its usual layout.
+  const bottomControls = useRef<HTMLDivElement>(null);
+  const [bottomClear, setBottomClear] = useState(0);
+  useEffect(() => {
+    const el = bottomControls.current;
+    if (!el) return;
+    const measure = () => setBottomClear(Math.round(el.offsetHeight));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hydrated]);
   const [statsOpen, setStatsOpen] = useState(false);
   // the pond over the whole screen (and the browser's full screen, where it can)
   const [immersive, setImmersive] = useState(false);
+  // Full screen means the expanded pane in split view, the immersive scene otherwise.
+  const filled = workspace?.split ? workspace.expanded === 'page' : immersive;
   const [awake, setAwake] = useState(true);
 
   // Colour of the bloom each earned pad carries (by the course it was spent on),
@@ -176,23 +150,6 @@ export default function PomodoroPage() {
     [setPomodoroSettings, padColorsMap],
   );
 
-  const deadlineRef = useRef<number | null>(null);
-  const settingsRef = useRef<PomSettings>(pomodoroSettings);
-  settingsRef.current = pomodoroSettings;
-  const semesterRef = useRef(semester);
-  semesterRef.current = semester;
-  const earnedSemesterRef = useRef<AchievementSemester | undefined>(undefined);
-  const timerRef = useRef<TimerState>(timer);
-  timerRef.current = timer;
-  useEffect(() => onAccountDataQuiesce(() => {
-    deadlineRef.current = null;
-    earnedSemesterRef.current = undefined;
-    audio.player.pause();
-    const initial = createInitialTimer();
-    timerRef.current = initial; setTimer(initial);
-    setAsk(null); setDoneNote(null); setFocusKey("");
-  }), [audio.player]);
-
   // "/pomodoro?task=component:<id>" (the assignments page's "focus on it")
   // picks that task once the data is in. Read from the URL directly: the static
   // export has no server to hand the search params over.
@@ -203,14 +160,8 @@ export default function PomodoroPage() {
     const key = new URLSearchParams(window.location.search).get("task");
     if (!key) return;
     if (tasks.some((x) => x.key === key)) setFocusKey(key);
-    window.history.replaceState(null, "", window.location.pathname);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
   }, [hydrated, tasks]);
-
-  // A chosen task that left the list (graded, done elsewhere) falls back to
-  // "general", unless a session on it is under way.
-  useEffect(() => {
-    if (isTaskKey(focusKey) && !focusTask && idle) setFocusKey("");
-  }, [focusKey, focusTask, idle]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
@@ -260,6 +211,7 @@ export default function PomodoroPage() {
     [],
   );
   const toggleImmersive = () => {
+    if (workspace?.split) { workspace.expand(workspace.expanded === 'page' ? null : 'page'); return; }
     if (immersive) {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       setImmersive(false);
@@ -267,132 +219,6 @@ export default function PomodoroPage() {
     }
     setImmersive(true);
     if (document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(() => {});
-  };
-
-  const handleFocusComplete = useCallback(() => {
-    const s = settingsRef.current;
-    if (s.soundEnabled) audio.player.notify("study");
-    fireNotif(t("pom_title"), t("pom_notifFocusDone"), "pom-focus-done");
-    const { courseId, task } = focusRef.current;
-    recordPomodoroComplete(courseId, task, earnedSemesterRef.current);
-    if (task) setAsk(task);
-    setCelebrateSignal((n) => n + 1);
-    setTimer((prev) => {
-      const done = completeFocus(prev);
-      const withBreak = startBreak(done, s);
-      if (s.autoStartBreaks) {
-        deadlineRef.current = Date.now() + withBreak.secondsRemaining * 1000;
-        return withBreak;
-      }
-      deadlineRef.current = null;
-      return { ...withBreak, phase: "paused", pausedPhase: withBreak.phase as "shortBreak" | "longBreak" };
-    });
-  }, [recordPomodoroComplete, t, audio.player]);
-
-  // A break ends (or is skipped): straight into the next session when that's
-  // switched on, else back to the start.
-  const endBreak = useCallback(() => {
-    const s = settingsRef.current;
-    setTimer((prev) => {
-      if (s.autoStartFocus) {
-        earnedSemesterRef.current = { ...semesterRef.current };
-        const f = startFocus(prev, s);
-        deadlineRef.current = Date.now() + f.secondsRemaining * 1000;
-        return f;
-      }
-      deadlineRef.current = null;
-      return abandonTimer(prev);
-    });
-  }, []);
-
-  const handleBreakComplete = useCallback(() => {
-    if (settingsRef.current.soundEnabled) audio.player.notify("break");
-    const wasLong = timerRef.current.phase === "longBreak";
-    fireNotif(t("pom_title"), wasLong ? t("pom_notifLongBreakDone") : t("pom_notifBreakDone"), "pom-break-done");
-    endBreak();
-  }, [t, endBreak, audio.player]);
-
-  // Countdown driven by an absolute deadline so a backgrounded tab catches up
-  // the moment it becomes visible again (setInterval throttles in the background,
-  // but the deadline math is exact whenever a tick finally runs).
-  useEffect(() => {
-    if (!running || deadlineRef.current == null) return;
-
-    const recompute = () => {
-      const dl = deadlineRef.current;
-      if (dl == null) return;
-      const remaining = Math.max(0, Math.ceil((dl - Date.now()) / 1000));
-      const phase = timerRef.current.phase;
-      setTimer((prev) => (prev.secondsRemaining === remaining ? prev : { ...prev, secondsRemaining: remaining }));
-      if (remaining <= 0) {
-        // Finish once: a tick and the tab coming back into view can land in the
-        // same moment, before React has re-rendered, and each would count the
-        // session again. The next phase sets its own deadline.
-        deadlineRef.current = null;
-        if (phase === "focus") handleFocusComplete();
-        else handleBreakComplete();
-      }
-    };
-
-    const id = window.setInterval(recompute, 1000);
-    const onVis = () => {
-      if (!document.hidden) recompute();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [running, handleFocusComplete, handleBreakComplete]);
-
-  const onStart = () => {
-    earnedSemesterRef.current = { ...semesterRef.current };
-    setAsk(null);
-    setDoneNote(null);
-    setTimer((prev) => {
-      const f = startFocus(prev, settingsRef.current);
-      deadlineRef.current = Date.now() + f.secondsRemaining * 1000;
-      return f;
-    });
-  };
-  const onPause = () => {
-    deadlineRef.current = null;
-    setTimer((prev) => pauseTimer(prev));
-  };
-  const onResume = () => {
-    setTimer((prev) => {
-      const r = resumeTimer(prev);
-      deadlineRef.current = Date.now() + r.secondsRemaining * 1000;
-      return r;
-    });
-  };
-  // Only a break can be skipped: a session counts only once its time is up.
-  const onSkipBreak = endBreak;
-  const onAbandon = () => {
-    // Only a focus phase costs a lily pad; breaks just reset.
-    if (timerRef.current.phase === "focus" || timerRef.current.pausedPhase === "focus") {
-      recordPomodoroAbandon();
-      setWitherSignal((n) => n + 1);
-    }
-    deadlineRef.current = null;
-    setTimer((prev) => abandonTimer(prev));
-  };
-
-  // "Yes, it's done": saved on the task (and ticked in the planner for a planner
-  // task); the session goes back to its course. Undo puts it all back.
-  const markDone = (task: FocusTask) => {
-    const f = taskFocus[task.key];
-    setTaskFocus(task.key, { done: true, doneAt: toISODate(new Date()) });
-    if (task.kind === "planner") updatePlannerNote(plannerIdOf(task.key), { done: true });
-    setAsk(null);
-    setFocusKey(task.courseId ?? "");
-    setDoneNote({ task, estimate: f?.estimate, actual: f?.minutes ?? 0 });
-  };
-  const undoDone = (task: FocusTask) => {
-    setTaskFocus(task.key, { done: false });
-    if (task.kind === "planner") updatePlannerNote(plannerIdOf(task.key), { done: false });
-    setFocusKey(task.key);
-    setDoneNote(null);
   };
 
   const requestNotif = async () => {
@@ -420,6 +246,7 @@ export default function PomodoroPage() {
   const focusStats = focusTask ? taskFocus[focusTask.key] : undefined;
   // "Session 2 of 4" before and during a session; "2 of 4 done" on its break
   const sessionTotal = pomodoroSettings.sessionsBeforeLong;
+  const mapLabel = t(worldInfo(shownWorld(pomodoroSettings.biome)).map.button);
   const sessionLabel =
     idle || inSession
       ? t("pom_sessionOf", { current: (timer.sessionsInSet % sessionTotal) + 1, total: sessionTotal })
@@ -462,6 +289,7 @@ export default function PomodoroPage() {
           into its sky, and everything else floats over it as glass. */}
       <div
         data-tour="pom-pond"
+        data-workspace-scene
         // Havi already lives in the pond: the roaming mascot never perches here
         data-havi-avoid
         className={
@@ -471,7 +299,7 @@ export default function PomodoroPage() {
         }
         style={{ cursor: quiet ? "none" : undefined }}
       >
-        <PondScene
+        {(!workspace || workspace.pageVisible) && <PondScene
           cosmetics={store.haviCosmetics}
           lilyPadCount={pomodoroStats.lilyPadCount}
           padSpecs={padSpecs}
@@ -480,13 +308,15 @@ export default function PomodoroPage() {
           focusProgress={focusProgress}
           focusColor={accent}
           showHavi={showHavi}
+          biome={pomodoroSettings.biome}
           celebrateSignal={celebrateSignal}
           witherSignal={witherSignal}
           lifted={lifted}
           onLifted={openLake}
           hud={hud}
           onHudLayout={setHudBox}
-        />
+          bottomClear={bottomClear}
+        />}
         {/* the sky draws the timer; this is it for screen readers */}
         <p role="timer" className="sr-only">
           {clock} · {hud.label}
@@ -496,26 +326,31 @@ export default function PomodoroPage() {
           {/* top: your lake · your progress, notifications, full screen */}
           <div
             data-pomodoro-hud className={`${layoutCss.hud} absolute inset-x-0 top-0 flex items-start justify-between gap-2 px-3 sm:px-5`}
-            style={{ paddingTop: immersive ? "max(14px, env(safe-area-inset-top))" : 14 }}
+            style={{ paddingTop: immersive ? "max(14px, env(safe-area-inset-top))" : "max(14px, var(--haven-content-top, 0px))" }}
           >
             <div data-pomodoro-actions className={`${layoutCss.actions} flex items-center gap-2`}>
             <StudyGroupsMenu soon={!groupsAvailable} open={groupsOpen} onToggle={() => setGroupsOpen((v) => !v)} onClose={() => setGroupsOpen(false)} disabled={inSession} />
+            <div className={show(!inSession)} inert={inSession}>
+              <WorldPicker value={pomodoroSettings.biome} onChange={(biome) => setPomodoroSettings({ biome })} disabled={inSession} />
+            </div>
             <InteractionButton
               data-tour="pom-grove"
               onClick={() => setLifted(true)}
-              aria-label={t("pom_grove")}
+              aria-label={mapLabel}
               className={`pointer-events-auto flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors hover:bg-white/10 ${show(!inSession)}`}
               style={GLASS}
               inert={inSession}
             >
               <Trees size={16} />
-              <span className="hidden sm:inline">{t("pom_grove")}</span>
+              <span className="hidden sm:inline">{mapLabel}</span>
             </InteractionButton>
             </div>
             <div data-pomodoro-actions className={`${layoutCss.actions} flex items-center gap-2`}>
               <StudyAudioControls player={audio.player} state={audio.state} className={`${glassBtn} ${show(!quiet)}`}
                 alertsEnabled={pomodoroSettings.soundEnabled && audio.state.alerts}
                 onAlertsChange={(enabled) => setPomodoroSettings({ soundEnabled: enabled })} />
+              <WorkspaceSplitButton className={`${glassBtn} ${show(!quiet)}`} style={GLASS} />
+              <WorkspaceBackgroundButton className={`${glassBtn} ${show(!quiet)}`} style={GLASS} />
               <div className={`flex items-center gap-2 ${show(!inSession)}`} inert={inSession}>
                 {notifBanner && (
                   <InteractionButton onClick={requestNotif} aria-label={t("pom_notifEnable")} title={t("pom_notifEnable")} className={`${glassBtn} relative`} style={GLASS}>
@@ -535,12 +370,12 @@ export default function PomodoroPage() {
               </div>
               <InteractionButton
                 onClick={toggleImmersive}
-                aria-label={t(immersive ? "pom_fullscreenExit" : "pom_fullscreen")}
-                title={t(immersive ? "pom_fullscreenExit" : "pom_fullscreen")}
+                aria-label={t(filled ? "pom_fullscreenExit" : "pom_fullscreen")}
+                title={t(filled ? "pom_fullscreenExit" : "pom_fullscreen")}
                 className={`${glassBtn} ${show(!quiet)}`}
                 style={GLASS}
               >
-                {immersive ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+                {filled ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
               </InteractionButton>
             </div>
           </div>
@@ -616,7 +451,8 @@ export default function PomodoroPage() {
 
           {/* bottom, over the water: the one action, then the session's settings */}
           <div
-            className={`absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 ${show(!quiet)}`}
+            ref={bottomControls}
+            className={`${layoutCss.bottom} absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 ${show(!quiet)}`}
             style={{ paddingBottom: "max(22px, env(safe-area-inset-bottom))" }}
           >
             <div className="pointer-events-auto">
@@ -661,6 +497,7 @@ export default function PomodoroPage() {
         padSpecs={padSpecs}
         legend={lakeLegend}
         onSetColor={setCourseColor}
+        biome={pomodoroSettings.biome}
       />
 
       <Modal open={statsOpen} onClose={() => setStatsOpen(false)} title={t("pom_stats")} variant="sheet">

@@ -1,7 +1,8 @@
 "use client";
 import { InteractionButton } from "@/components/motion/Interaction";
 
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { Plus, BookOpen } from "@/components/motion/icons";
 import { useStore } from "@/store";
 import { useT, usePageTitle } from "@/i18n";
@@ -12,15 +13,34 @@ import { AddCourseModal } from "@/components/AddCourseModal";
 import { PremiumGate } from "@/components/PremiumGate";
 import { useSubscription } from "@/lib/subscription";
 import { canAddCourse } from "@/lib/premium";
+import { courseReviewFields, type CourseReviewField } from "@/components/GpaMismatchReview";
+
+type CourseReviewEdit = { id: string; field: CourseReviewField };
+
+function CourseReviewLink({ onOpen }: { onOpen: (request: CourseReviewEdit) => void }) {
+  const params = useSearchParams();
+  const id = params.get("gpaCourse");
+  const field = courseReviewFields.find((item) => item === params.get("gpaField"));
+  useEffect(() => {
+    if (!id || !field) return;
+    onOpen({ id, field });
+    const url = new URL(window.location.href);
+    url.searchParams.delete("gpaCourse");
+    url.searchParams.delete("gpaField");
+    window.history.replaceState(window.history.state, "", url);
+  }, [id, field, onOpen]);
+  return null;
+}
 
 export default function CoursesPage() {
   const { t } = useT();
   usePageTitle("nav_courses");
-  const { hydrated, courses, addCourse, deleteCourse, softDeleteCourse, restoreCourse } = useStore();
+  const { hydrated, courses, addCourse, deleteCourse, softDeleteCourse, restoreCourse, historicalReadOnly } = useStore();
   const { undoableDelete } = useUndo();
   const { sub, profile } = useSubscription();
   const [adding, setAdding] = useState(false);
   const [gateOpen, setGateOpen] = useState(false);
+  const [reviewEdit, setReviewEdit] = useState<CourseReviewEdit | null>(null);
 
   // Soft-delete + a shared undo toast: the course leaves the list at once, but
   // the cloud delete only lands after the undo window closes.
@@ -54,6 +74,7 @@ export default function CoursesPage() {
 
   return (
     <div className="haven-fade-in">
+      {!historicalReadOnly && <Suspense fallback={null}><CourseReviewLink onOpen={setReviewEdit} /></Suspense>}
       <div className="flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between mb-2">
         <h1 className="font-display text-[34px] leading-tight" style={{ color: "var(--color-ink)" }}>
           {t("nav_courses")}
@@ -86,7 +107,9 @@ export default function CoursesPage() {
         <div className="flex flex-col gap-8">
           {courses.map((c, i) => (
             <div key={c.id} id={c.id} className="haven-fade-up scroll-mt-8" style={{ animationDelay: `${0.06 + i * 0.07}s` }}>
-              <CoursePanel course={c} onDeleteCourse={handleDeleteCourse} />
+              <CoursePanel course={c} onDeleteCourse={handleDeleteCourse}
+                reviewField={reviewEdit?.id === c.id && !historicalReadOnly ? reviewEdit.field : undefined}
+                onReviewClose={() => setReviewEdit(null)} />
             </div>
           ))}
         </div>

@@ -1,5 +1,4 @@
 "use client";
-import { CollapseBody } from "./Collapsible";
 import { InteractionButton, InteractionLink } from "@/components/motion/Interaction";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -16,11 +15,10 @@ import {
   NotebookPen,
   Globe,
   User,
-  Check,
-  Sparkles,
   ChevronsLeft,
   ChevronsRight,
-  ChevronDown,
+  Shapes,
+  GraduationCap,
   X,
 } from "@/components/motion/icons";
 import { Logo } from "./Logo";
@@ -28,8 +26,6 @@ import { RewardThemeMotion, isRewardTheme } from "./RewardThemeMotion";
 import { selectedRewardMotion } from "@/lib/rewardMotions";
 import { useStore } from "@/store";
 import { useT } from "@/i18n";
-import { useSubscription } from "@/lib/subscription";
-import { PLANS, DEFAULT_PLAN_ID, PREMIUM_LIST, FEATURES, hasActiveAccess } from "@/lib/premium";
 import { NOTES_ENABLED, POMODORO_ENABLED } from "@/lib/featureFlags";
 import { StudyReturnBar } from "./study/StudyReturnBar";
 import type { TranslationKey } from "@/i18n/translations/en";
@@ -49,17 +45,21 @@ const MENU: NavItem[] = [
   { href: "/notes", labelKey: "nav_notes", icon: NotebookPen, locked: !NOTES_ENABLED },
   { href: "/attendance", labelKey: "nav_attendance", icon: Shield },
   { href: "/pomodoro", labelKey: "nav_pomodoro", icon: Timer, locked: !POMODORO_ENABLED },
+  // Workspace (Hanaa, 2026-11-14) gathers study, calendars, groups and friends;
+  // it replaces the old group-sessions row, whose pages still open from it.
+  { href: "/workspace", labelKey: "nav_workspace", icon: Shapes },
 ];
+
+/** Group sessions (/study) live under Workspace, so its row stays lit there. */
+function isActive(pathname: string, href: string) {
+  const path = pathname.replace(/\/$/, "") || "/";
+  return path === href || (href === "/workspace" && (path === "/study" || path.startsWith("/workspace/")));
+}
 
 const ACCOUNT: NavItem[] = [
+  { href: "/premium", labelKey: "subscriptionPaidTitle", icon: GraduationCap },
   { href: "/settings", labelKey: "nav_settings", icon: Settings },
 ];
-
-// Plans and the premium feature list both come from premium.js (the single
-// source of truth) so marketing and gating can never drift apart.
-const PREMIUM_BENEFITS: TranslationKey[] = PREMIUM_LIST.map(
-  (key: string) => (FEATURES as Record<string, { labelKey?: string }>)[key]?.labelKey as TranslationKey
-).filter(Boolean);
 
 function Tooltip({ children }: { children: React.ReactNode }) {
   return (
@@ -137,6 +137,8 @@ function NavRow({ item, active, collapsed }: { item: NavItem; active: boolean; c
   return (
     <InteractionLink
       href={item.href}
+      data-tour-nav={item.href}
+      aria-label={collapsed ? label : undefined}
       aria-current={active ? "page" : undefined}
       className={`haven-nav-item relative flex items-center rounded-xl text-sm font-medium ${base} ${
         active ? "haven-nav-active text-white" : "text-[rgba(231,239,240,0.7)] hover:text-white"
@@ -159,6 +161,7 @@ export function Sidebar({
   collapsed,
   onToggle,
   mobile = false,
+  workspaceReturn = false,
 }: {
   collapsed: boolean;
   onToggle: () => void;
@@ -166,39 +169,11 @@ export function Sidebar({
    *  collapsed, and its top control is a close (X) button instead of the
    *  desktop collapse chevron. The desktop rail hides itself below `lg`. */
   mobile?: boolean;
+  workspaceReturn?: boolean;
 }) {
   const pathname = usePathname();
   const { t, lang } = useT();
   const { language, setLanguage, profileName, email, profilePhoto, attendanceEnabled, theme, rewardMotionChoices } = useStore();
-  const { sub, profile } = useSubscription();
-  // Go Premium is only relevant to users who could still benefit from
-  // subscribing. Hide it for anyone who already has full access — VIP, an active
-  // trial, or an active paid subscription (hasActiveAccess covers all three).
-  // Trial users get the TrialBanner instead, so the two stay consistent.
-  const hideGoPremium = hasActiveAccess(profile, sub);
-  const [plan, setPlan] = useState<string>(DEFAULT_PLAN_ID);
-  // Collapsible Go Premium card. Default expanded; once the user collapses it we
-  // remember that per browser so it stays a compact pill next time.
-  const [premiumCardOpen, setPremiumCardOpen] = useState(true);
-  useEffect(() => {
-    try {
-      const v = localStorage.getItem("haven_premium_card_open");
-      if (v !== null) setPremiumCardOpen(v === "1");
-    } catch {
-      // ignore — default expanded
-    }
-  }, []);
-  const togglePremiumCard = () =>
-    setPremiumCardOpen((open) => {
-      const next = !open;
-      try {
-        localStorage.setItem("haven_premium_card_open", next ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-
   const initial = (profileName || "?").trim().charAt(0).toUpperCase();
 
   const avatar = (size: number) => (
@@ -229,7 +204,7 @@ export function Sidebar({
       className={
         mobile
           ? "haven-sidebar haven-drawer flex flex-col h-dvh w-full overflow-y-auto"
-          : "haven-sidebar shrink-0 sticky top-0 h-dvh flex-col z-30 hidden lg:flex"
+          : "haven-sidebar shrink-0 h-full flex-col z-30 hidden lg:flex"
       }
       style={
         mobile
@@ -237,6 +212,9 @@ export function Sidebar({
           : {
               width: collapsed ? 76 : 272,
               padding: collapsed ? 14 : 26,
+              // The installed app paints under the iPad status bar.
+              paddingTop: `calc(${collapsed ? 14 : 26}px + env(safe-area-inset-top, 0px))`,
+              paddingBottom: `max(${collapsed ? 14 : 26}px, env(safe-area-inset-bottom, 0px))`,
               overflowY: collapsed ? "visible" : "auto",
               transition:
                 "width 0.28s cubic-bezier(0.22,1,0.36,1), padding 0.28s cubic-bezier(0.22,1,0.36,1), background 0.45s ease",
@@ -289,10 +267,10 @@ export function Sidebar({
       {/* Menu */}
       {!collapsed && <SectionLabel>{t("sidebarMenu")}</SectionLabel>}
       <nav className="flex flex-col gap-1">
-        {MENU.filter((item) => attendanceEnabled || item.href !== "/attendance").map((item) => (
-          <NavRow key={item.href} item={item} active={pathname === item.href} collapsed={collapsed} />
+        {MENU.filter((item) => (attendanceEnabled || item.href !== "/attendance")).map((item) => (
+          <NavRow key={item.href} item={item} active={isActive(pathname, item.href)} collapsed={collapsed} />
         ))}
-        <StudyReturnBar collapsed={collapsed} onNavigate={mobile ? onToggle : undefined} />
+        {!workspaceReturn && <StudyReturnBar collapsed={collapsed} onNavigate={mobile ? onToggle : undefined} />}
       </nav>
 
       {/* hairline divider */}
@@ -302,121 +280,12 @@ export function Sidebar({
       {!collapsed && <SectionLabel>{t("sidebarAccount")}</SectionLabel>}
       <nav className="flex flex-col gap-1">
         {ACCOUNT.map((item) => (
-          <NavRow key={item.href} item={item} active={pathname === item.href} collapsed={collapsed} />
+          <NavRow key={item.href} item={item} active={isActive(pathname, item.href)} collapsed={collapsed} />
         ))}
       </nav>
 
       {/* Bottom group */}
       <div className="mt-auto flex flex-col gap-4 pt-8">
-        {!hideGoPremium && (collapsed ? (
-          <InteractionLink
-            href="/premium"
-            aria-label={t("premiumTitle")}
-            className="haven-upgrade-btn group relative mx-auto flex items-center justify-center h-11 w-11 rounded-xl hover:-translate-y-0.5"
-          >
-            <Sparkles size={18} />
-            <Tooltip>{t("premiumTitle")}</Tooltip>
-          </InteractionLink>
-        ) : (
-          // Expanded sidebar: collapsible Go Premium card. The brass pill is
-          // always the header/toggle; the full card body drops down beneath it
-          // with a grid-rows height animation (the global reduced-motion rule
-          // snaps it instantly). Collapsed = just the pill, nothing else.
-          <div className="flex flex-col">
-            <InteractionButton
-              type="button"
-              onClick={togglePremiumCard}
-              aria-expanded={premiumCardOpen}
-              aria-label={premiumCardOpen ? t("premiumCollapse") : t("premiumExpand")}
-              className="haven-upgrade-btn flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold hover:-translate-y-0.5 hover:brightness-105"
-            >
-              <Sparkles size={16} />
-              <span>{t("premiumTitle")}</span>
-              {premiumCardOpen && (
-                <ChevronDown
-                  size={15}
-                  className="transition-transform duration-300"
-                  style={{ transform: "rotate(180deg)" }}
-                />
-              )}
-            </InteractionButton>
-
-            <CollapseBody open={premiumCardOpen}>
-              <div style={{ overflow: "hidden", minHeight: 0 }}>
-                <div className="haven-premium-card relative overflow-hidden rounded-2xl p-4 mt-3">
-                  <span
-                    aria-hidden
-                    className="haven-premium-glow pointer-events-none absolute h-24 w-24 rounded-full"
-                    style={{ top: -34, insetInlineEnd: -34 }}
-                  />
-                  <div className="relative">
-                    <p className="text-[11.5px] leading-relaxed mb-3" style={{ color: "rgba(231,239,240,0.62)" }}>
-                      {t("premiumSubtitle")}
-                    </p>
-
-                    {/* Plan selector — duration-based (months), defaults to 12 */}
-                    <div role="radiogroup" aria-label={t("premiumTitle")} className="flex flex-col gap-1.5 mb-3">
-                      {PLANS.map((p) => {
-                        const selected = plan === p.id;
-                        return (
-                          <InteractionButton
-                            key={p.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            onClick={() => setPlan(p.id)}
-                            className="w-full rounded-xl px-3 py-2 text-start transition-colors"
-                            style={{
-                              border: selected ? "1px solid var(--color-brass)" : "1px solid rgba(255,255,255,0.12)",
-                              background: selected ? "rgba(255,255,255,0.1)" : "transparent",
-                            }}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              {/* Line 1: full plan name (never truncated) + price */}
-                              <span className="text-[12.5px] font-semibold text-white leading-snug">{t(p.labelKey as TranslationKey)}</span>
-                              <span className="shrink-0 text-[13px] font-semibold" style={{ color: "var(--color-brass)" }}>
-                                {t(p.priceKey as TranslationKey)}
-                              </span>
-                            </div>
-                            {/* Badge on its own line, below the name */}
-                            {p.tagKey && (
-                              <span
-                                className="mt-1 inline-block rounded-full px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wide"
-                                style={{ background: "var(--color-brass)", color: "#1a1410" }}
-                              >
-                                {t(p.tagKey as TranslationKey)}
-                              </span>
-                            )}
-                            {/* Line 2: per-month equivalent */}
-                            <div className="mt-1 text-[10px]" style={{ color: "rgba(231,239,240,0.6)" }}>
-                              {t(p.perMonthKey as TranslationKey)}
-                            </div>
-                          </InteractionButton>
-                        );
-                      })}
-                    </div>
-
-                    <ul className="flex flex-col gap-1.5 mb-3.5">
-                      {PREMIUM_BENEFITS.map((b) => (
-                        <li key={b} className="flex items-start gap-2 text-[11.5px] leading-snug" style={{ color: "rgba(231,239,240,0.85)" }}>
-                          <Check size={12} className="shrink-0 mt-0.5" style={{ color: "var(--color-brass)" }} />
-                          <span>{t(b)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <InteractionLink
-                      href="/premium"
-                      className="haven-upgrade-btn block w-full rounded-xl py-2.5 text-center text-sm font-semibold hover:-translate-y-0.5 hover:brightness-105"
-                    >
-                      {t("premiumCta")}
-                    </InteractionLink>
-                  </div>
-                </div>
-              </div>
-            </CollapseBody>
-          </div>
-        ))}
-
         {/* Language toggle */}
         {collapsed ? (
           <InteractionButton
@@ -450,6 +319,7 @@ export function Sidebar({
         {collapsed ? (
           <InteractionLink
             href="/profile"
+            data-tour-nav="/profile"
             aria-label={profileName || t("nav_profile")}
             className={`haven-nav-item group relative mx-auto flex items-center justify-center rounded-xl ${
               pathname === "/profile" ? "haven-nav-active" : ""
@@ -462,6 +332,7 @@ export function Sidebar({
         ) : (
           <InteractionLink
             href="/profile"
+            data-tour-nav="/profile"
             className={`haven-nav-item flex items-center gap-3 px-3 py-2.5 rounded-xl ${
               pathname === "/profile" ? "haven-nav-active" : ""
             }`}

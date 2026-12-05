@@ -18,6 +18,7 @@ import { Bell, Loader2 } from "@/components/motion/icons";
 import { supabase, sessionUserId } from "@/lib/supabase";
 import { useT } from "@/i18n";
 import { useInTour } from "./tour/TourContext";
+import { isNativeApp } from "@/lib/native/platform";
 import {
   PUSH_ENABLED_KEY,
   urlBase64ToUint8Array,
@@ -84,6 +85,8 @@ export function NotificationsSettings() {
    * moot (A's conditions and B's are disjoint).
    */
   const detect = useCallback(async (): Promise<NotifState | typeof KEEP> => {
+    // Web Push subscriptions do not represent an APNs device token.
+    if (isNativeApp()) return "unsupported";
     if (!VAPID_PUBLIC_KEY) {
       console.error(
         "Haven: NEXT_PUBLIC_VAPID_PUBLIC_KEY is not set — notifications are unavailable."

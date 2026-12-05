@@ -69,7 +69,7 @@ export function shapePaths(stroke: InkStroke): ShapePath[] {
   return closed(regularPolygon(cx, cy, rx, ry, 6));
 }
 
-function distanceToSegment(point: ShapePoint, start: ShapePoint, end: ShapePoint): number {
+export function distanceToSegment(point: ShapePoint, start: ShapePoint, end: ShapePoint): number {
   const dx = end.x - start.x, dy = end.y - start.y;
   const lengthSquared = dx * dx + dy * dy;
   const fraction = lengthSquared ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared)) : 0;

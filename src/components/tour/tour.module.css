@@ -1,0 +1,38 @@
+/* The tour floats above every app modal (the highest of those sits below 10000). */
+.blocker { position: fixed; inset: 0; z-index: 10000; touch-action: none; }
+
+.spotlight {
+  position: fixed; left: 0; top: 0; z-index: 10001; pointer-events: none; border-radius: 14px;
+  box-shadow: 0 0 0 200vmax rgba(8, 14, 18, 0.66);
+}
+.spotlight[data-lit="1"] { outline: 2px solid var(--color-brass); outline-offset: 2px; }
+.gliding { transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1), width 0.35s cubic-bezier(0.4, 0, 0.2, 1), height 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+
+.arrow { position: fixed; inset: 0; z-index: 10002; pointer-events: none; overflow: visible; }
+
+.guide {
+  position: fixed; left: 0; top: 0; z-index: 10003; display: flex; align-items: center; gap: 12px;
+  width: min(372px, calc(100vw - 24px)); pointer-events: none; transition: opacity 0.2s ease;
+}
+.guide[data-compact="1"] { flex-direction: column; align-items: flex-start; gap: 4px; }
+.guide[data-ready="0"] { opacity: 0; }
+
+.note {
+  flex: 1; min-width: 0; pointer-events: auto; padding: 14px 16px; border-radius: 16px; width: 100%;
+  background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+}
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.chapter { min-width: 0; font-size: 12px; font-weight: 600; color: var(--color-brass); overflow-wrap: anywhere; }
+.count { flex: none; font-size: 11.5px; color: var(--color-muted); white-space: nowrap; }
+.text { font-size: 14px; line-height: 1.65; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.back, .next, .cta { min-height: 38px; padding: 0 14px; border-radius: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.back { border: 1px solid var(--color-border); color: var(--color-ink); background: transparent; }
+.back:disabled { opacity: 0.4; cursor: default; }
+.stop { margin-inline-end: auto; min-height: 38px; padding: 0 4px; border: 0; background: transparent; color: var(--color-muted); font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.cta { width: 100%; }
+.ctas { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+
+
+@media (prefers-reduced-motion: reduce) { .gliding { transition: none; } }

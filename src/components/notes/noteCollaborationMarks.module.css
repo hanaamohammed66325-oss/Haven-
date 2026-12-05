@@ -1,0 +1,3 @@
+.layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4}
+.mark{position:absolute;border:1px solid var(--author-color);border-radius:3px}
+.mark bdi{position:absolute;left:0;color:white;background:var(--author-color);padding:2px 5px;border-radius:4px;font:600 11px/1.4 var(--font-sans,sans-serif);white-space:nowrap;max-width:145px;text-overflow:ellipsis;overflow:hidden}

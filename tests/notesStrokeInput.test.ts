@@ -22,8 +22,9 @@ test("slow and rapid lines include coalesced history once and bridge long gaps",
 test("curves and right-to-left handwriting preserve sample order and coordinates", () => {
   let previous: InkPoint | undefined;
   const collected: InkPoint[] = [];
+  let timestamp = 0;
   for (const [x, y] of [[50, 10], [45, 5], [39, 12], [32, 8], [26, 15]]) {
-    const points = strokeInputPoints(sample(x, y), previous, position);
+    const points = strokeInputPoints(sample(x, y, .5, timestamp++), previous, position);
     collected.push(...points);
     previous = collected.at(-1);
   }

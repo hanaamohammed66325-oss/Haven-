@@ -13,6 +13,8 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, type TargetAndTransition, type Variants } from "motion/react";
 import {GroupCycleSettings} from "./GroupCycleSettings";
 import styles from "./StudyRoom.module.css";
+import { useStudyWorkspace, WorkspaceSplitButton, WorkspaceBackgroundButton } from "@/components/workspace/StudyWorkspace";
+import { useOptionalPomodoroSession } from "@/components/pomodoro/PomodoroSessionProvider";
 import { ActionLight, MotionRoot, Press } from "@/components/motion/Press";
 import { Rolling, Swap } from "@/components/motion/Swap";
 import { Disclosure, DisclosureItem } from "@/components/motion/Disclosure";
@@ -121,11 +123,14 @@ const ERRORS: Partial<Record<StudyErrorCode, TranslationKey>> = {
 };
 
 export function StudyRoom({ session, myId, harvest, night, handheld, initialDurations, navigation, onHudHidden, onExit }: StudyRoomProps) {
+  const workspace = useStudyWorkspace();
+  const sceneVisible = useRef(true);
+  sceneVisible.current = workspace?.pageVisible ?? true;
   const { hydrated, haviCosmetics, referralProgram } = useStore();
   const rewardsReady = !!referralProgram.profile;
   const ownCosmetics = useMemo(() => hydrated ? normalizeHaviOutfit(haviCosmetics) : [], [hydrated, haviCosmetics]);
   const { t, dir } = useT();
-  const audio = useStudyAudio();
+  const audio = useStudyAudio(useOptionalPomodoroSession()?.audio);
   const audioAlerts = useRef(new RoundAudioAlerts());
   const view = useSyncExternalStore(session.subscribe, session.view, session.view);
   const state = view.state;
@@ -180,6 +185,7 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
   }, [fullScreen]);
   useEffect(() => { if (view.ended) setFullScreen(false); }, [view.ended]);
   const toggleFullScreen = () => {
+    if (workspace?.split) { workspace.expand(workspace.expanded === 'page' ? null : 'page'); return; }
     if (fullScreen) { setFullScreen(false); return; }
     setFullScreen(true);
     if (document.fullscreenEnabled) void roomElement.current?.requestFullscreen().catch(() => {});
@@ -217,9 +223,11 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
   useEffect(() => { if (focusLocked || !sitting) setConfirmFocus(false); }, [focusLocked, sitting?.id]);
   const clock = round ? roundClock(round, now) : null;
   useEffect(() => {
+    // The app shell observes boundaries even after this visual room unmounts.
+    if (workspace) return;
     const alert = audioAlerts.current.observe(round, now);
     if (alert) audio.player.notify(alert);
-  }, [round, now, audio.player]);
+  }, [round, now, audio.player, !!workspace]);
   const harvestOpen = phase !== "study" && clock?.phase !== "scheduled";
   const lakeShown: SceneView = lake === "achievement" && harvestOpen ? "achievement" : "session";
   const organizer = state?.members.find((m) => m.userId === sitting?.organizerId) ?? null;
@@ -369,7 +377,7 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
     const render = (t: number) => {
       // The next frame is asked for first, so one failed frame can't stop the scene.
       frame = requestAnimationFrame(render);
-      if (t - last > (scene.moving ? 0 : 32) && !document.hidden) {
+      if (sceneVisible.current && t - last > (scene.moving ? 0 : 32) && !document.hidden) {
         last = t;
         scene.draw(ctx, t, model());
         const id = scene.hoveredMember;
@@ -459,7 +467,10 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
   const toSession = () => { sceneRef.current?.home(); setLake("session"); };
   const start = (confirmMissing = false) => {
     if (soloStudyActive()) { setError("study_soloActive"); return; }
-    return run(() => session.start(studyMinutes, breakMinutes, confirmMissing, confirmMissing ? acknowledgedMissing : missingIds), () => {
+    return run(() => {
+      audio.player.arm();
+      return session.start(studyMinutes, breakMinutes, confirmMissing, confirmMissing ? acknowledgedMissing : missingIds);
+    }, () => {
       const latest = session.view().state?.sitting;
       if (latest?.focusWarning) {
         setAcknowledgedMissing([...new Set([...(latest.missingFocus ?? []), ...(latest.missingReady ?? [])])]);
@@ -526,7 +537,7 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
   const roundButton = "grid h-9 w-9 place-items-center rounded-full disabled:opacity-35";
 
   const room = (
-    <div ref={roomElement} dir={dir} data-havi-avoid className={`${styles.room} ${fullScreen ? "fixed inset-0 z-40" : "relative h-full w-full"} overflow-hidden`} style={{ background: "#10271f" }}
+    <div ref={roomElement} dir={dir} data-havi-avoid data-study-room onClick={inRound ? audio.player.arm : undefined} className={`${styles.room} ${fullScreen ? "fixed inset-0 z-40" : "relative h-full w-full"} overflow-hidden`} style={{ background: "#10271f" }}
       onPointerDownCapture={(e) => { if (e.target !== canvas.current) pointer.current = null; }}>
       <canvas ref={canvas} tabIndex={0} role="img"
         aria-label={lakeShown === "session" ? t("study_sceneLabel") : t("study_harvestLabel")}
@@ -559,6 +570,7 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
             {sitting.readyEnabled && !focusLocked && <Press className={`${pill} relative isolate overflow-hidden`} style={GLASS}
               aria-pressed={myReady} disabled={focusPending || readyPending || busy} onClick={() => {
                 setReadyPending(true); setError(null);
+                if (!myReady) audio.player.arm();
                 void session.setReady(!myReady).catch(() => setError("study_errGeneric")).finally(() => setReadyPending(false));
               }}>
               {/* Ready: the theme colour washes in under the label, a check pops in. */}
@@ -586,6 +598,8 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
         ) : null}
         </AnimatePresence>
         {navigation}
+        <WorkspaceSplitButton className={pill} style={GLASS} />
+        <WorkspaceBackgroundButton className={pill} style={GLASS} />
         </div>
       </motion.div>
 
@@ -649,8 +663,9 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
               </Press>}
               {/* Waiting for a sitting: the desks, then open it. */}
               {state && !sitting && (
-                <Press key="open" layout {...COME_GO} className={`${pill} relative isolate`} style={ACTION} disabled={openDisabled}
+                <Press data-tour="study-room-open" key="open" layout {...COME_GO} className={`${pill} relative isolate`} style={ACTION} disabled={openDisabled}
                   onClick={() => run(async () => {
+                    audio.player.arm();
                     await session.openSitting(deskCount);
                     if (session.view().state?.sitting?.organizerId === myId) await session.setDurations(studyMinutes, breakMinutes);
                   }, () => setDeskDraft(null))}><ActionLight ready={!openDisabled} />{t("study_openSitting")}</Press>
@@ -658,7 +673,7 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
 
               {/* The organizer may change the desks outside a round: each tap applies (above). */}
               {startVisible && (
-                <Press key="start" layout {...COME_GO} className={`${pill} relative isolate`} style={check?.ok ? ACTION : undefined} disabled={startDisabled} onClick={() => start()}>
+                <Press data-tour="study-room-start" key="start" layout {...COME_GO} className={`${pill} relative isolate`} style={check?.ok ? ACTION : undefined} disabled={startDisabled} onClick={() => start()}>
                   <ActionLight ready={!startDisabled} />
                   <Swap id={startLabel} kind="rise">{t(startLabel)}</Swap>
                 </Press>
@@ -670,7 +685,10 @@ export function StudyRoom({ session, myId, harvest, night, handheld, initialDura
                 </Press>
               )}
               {mayResume && (
-                <Press key="resume" layout {...COME_GO} className={`${pill} relative isolate`} style={ACTION} disabled={busy} onClick={() => run(() => session.resume(), toSession)}>
+                <Press key="resume" layout {...COME_GO} className={`${pill} relative isolate`} style={ACTION} disabled={busy} onClick={() => run(() => {
+                  audio.player.arm();
+                  return session.resume();
+                }, toSession)}>
                   <ActionLight ready={!busy} /><Play size={15} />{t("study_resume")}
                 </Press>
               )}

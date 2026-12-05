@@ -1,7 +1,50 @@
 import type { InkPoint } from './types';
+// Re-exported so input surfaces depend on one module for sampling and its revision.
+export { CURRENT_INPUT_REVISION } from './inkFilter';
 
 type Position = { x: number; y: number };
-export type PointerSample = Pick<PointerEvent, 'clientX' | 'clientY' | 'pressure' | 'timeStamp'> & Partial<Pick<PointerEvent, 'twist' | 'tiltX' | 'tiltY' | 'azimuthAngle' | 'altitudeAngle'>>;
+export type PointerSample = Pick<PointerEvent, 'clientX' | 'clientY' | 'pressure' | 'timeStamp'> & Partial<Pick<PointerEvent, 'twist' | 'tiltX' | 'tiltY' | 'azimuthAngle' | 'altitudeAngle'>> & { nativeRollAngle?: number };
+
+/** Temporary ink ahead of the newest real sample, drawn for one frame only and
+ * never saved (Apple: discard predicted touches when the next event arrives).
+ * iPad Safari supplies predicted Pencil events only on some strokes (measured
+ * 2026-11-13: lead 7-11 ms), so the same short horizon is extrapolated from the
+ * last real samples when the browser sends none. */
+export const PREDICTION_MS = 10;
+export function predictedInkPoints(
+  event: { getPredictedEvents?: () => PointerSample[] },
+  points: readonly InkPoint[],
+  position: (clientX: number, clientY: number) => Position,
+  maxDistance: number,
+): InkPoint[] {
+  const last = points[points.length - 1];
+  if (!last || !(maxDistance > 0)) return [];
+  const clamp = (x: number, y: number) => {
+    const dx = x - last.x, dy = y - last.y, length = Math.hypot(dx, dy);
+    return length > maxDistance ? { x: last.x + dx * maxDistance / length, y: last.y + dy * maxDistance / length } : { x, y };
+  };
+  const supplied = event.getPredictedEvents?.() ?? [];
+  if (supplied.length) {
+    const output: InkPoint[] = [];
+    for (const sample of supplied) {
+      if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) continue;
+      const { x, y } = position(sample.clientX, sample.clientY);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const t = Number.isFinite(sample.timeStamp) ? sample.timeStamp : last.t;
+      if (t <= last.t || t - last.t > PREDICTION_MS * 1.5) continue;
+      output.push({ ...last, ...clamp(x, y), t });
+    }
+    if (output.length) return output;
+  }
+  // Velocity across the last ~16 ms of real samples (several 0.5-point grid steps).
+  let index = points.length - 1;
+  while (index > 0 && last.t - points[index - 1].t <= 16) index--;
+  const from = points[Math.max(0, index - 1)], elapsed = last.t - from.t;
+  if (!(elapsed > 2)) return [];
+  const lead = Math.min(PREDICTION_MS, elapsed);
+  const target = clamp(last.x + (last.x - from.x) * lead / elapsed, last.y + (last.y - from.y) * lead / elapsed);
+  return Math.hypot(target.x - last.x, target.y - last.y) > 1e-6 ? [{ ...last, ...target, t: last.t + lead }] : [];
+}
 
 /** Convert one pointer event and its coalesced history to ordered page points. */
 export function strokeInputPoints(
@@ -15,6 +58,8 @@ export function strokeInputPoints(
   const output: InkPoint[] = [];
   let last = previous;
   for (const sample of input) {
+    // Overlapping coalesced history must not replay old positions as new ink.
+    if (last && Number.isFinite(sample.timeStamp) && sample.timeStamp < last.t) continue;
     if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) continue;
     const { x, y } = position(sample.clientX, sample.clientY);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;

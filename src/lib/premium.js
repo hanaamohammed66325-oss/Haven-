@@ -15,6 +15,8 @@
 // re-enable paid gating exactly as before. All subscription/paywall UI is hidden
 // off this same switch.
 export const ENFORCE_PREMIUM = false;
+export const SCHOLAR_CHECKOUT_ENABLED = false;
+export const SCHOLAR_CHECKOUT_PREVIEW = process.env.NODE_ENV === "development";
 
 // VIP access is checked server-side via profiles.is_vip (set by DB trigger).
 // No email list in the client bundle for security.

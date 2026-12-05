@@ -8,7 +8,9 @@ import { X, Sun, Moon, Clock, Palette, Plus, Minus, LocateFixed, Eye, EyeOff } f
 import { useT } from "@/i18n";
 import type { TranslationKey } from "@/i18n/translations/en";
 import type { GrovePadSpec } from "@/lib/pomodoro/pondRenderer";
-import { LakeWorld, Sky, ZOOM_MS, type Camera, type LakeInput } from "@/lib/pomodoro/lakeWorld";
+import { Sky, ZOOM_MS, type Camera, type LakeInput } from "@/lib/pomodoro/lakeWorld";
+import { createMap, shownWorld, worldInfo } from "@/lib/pomodoro/worlds";
+import type { PomodoroBiome } from "@/types";
 import { getTimeOfDay, type TimeOfDay } from "@/lib/pomodoro/timeOfDay";
 import { lakeCameraFrame, lakeZoomTarget, type Flight } from "@/lib/pomodoro/lakeCamera";
 import { GLASS } from "./glass";
@@ -29,6 +31,8 @@ interface Props {
   legend: LegendEntry[];
   /** change a course's bloom colour */
   onSetColor: (courseId: string, color: string) => void;
+  /** the world the student chose (the lake when absent) */
+  biome?: PomodoroBiome;
 }
 
 type View = "auto" | "day" | "night";
@@ -61,7 +65,7 @@ interface ZoomUi { level: number; count: number; away: boolean }
  * of trees in its colour. The pads can be filtered to one subject, recoloured
  * per subject, and the world viewed by day or night.
  */
-export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, padSpecs, legend, onSetColor, cosmetics }: Props) {
+export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, padSpecs, legend, onSetColor, cosmetics, biome }: Props) {
   const { t } = useT();
   const [mounted, setMounted] = useState(false);
   const [filterKey, setFilterKey] = useState<string | null>(null);
@@ -112,7 +116,7 @@ export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, pa
     if (!ctx) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-    const world = new LakeWorld();
+    const world = createMap(shownWorld(biome));
     const sky = new Sky();
     const size = { w: 0, h: 0, dpr: 1 };
     const pointer = { x: 0, y: 0, tx: 0, ty: 0 }; // hover look-around, −1..1
@@ -156,7 +160,7 @@ export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, pa
     });
     const build = () => {
       world.build(input());
-      sky.build(size.w, size.h, world.night, (A) => world.cameraAtAltitude(A), world.diveTop, world.levels);
+      if (!world.drawOver) sky.build(size.w, size.h, world.night, (A) => world.cameraAtAltitude(A), world.diveTop, world.levels);
       level = Math.min(level, world.levels.length - 1);
       [base.x, base.y] = world.clampCam(base.x, base.y, world.levels[level]);
       flight = null;
@@ -242,7 +246,8 @@ export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, pa
       burst = false;
       world.draw(ctx, cam, now, live.current.showHavi, budget, false, live.current.cosmetics);
       world.drawHaze(ctx, world.hazeAlpha(cam, diving));
-      if (diving) sky.drawDive(ctx, size.w, size.h, size.dpr, cam, p);
+      if (world.drawOver) world.drawOver(ctx, cam, now, p);
+      else if (diving) sky.drawDive(ctx, size.w, size.h, size.dpr, cam, p);
       else sky.drawWisps(ctx, size.w, size.h, size.dpr, cam, reduced ? 0 : now);
     };
 
@@ -431,12 +436,13 @@ export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, pa
 
   if (!open || !mounted) return null;
 
+  const words = worldInfo(shownWorld(biome)).map;
   const subtitle =
     lilyPadCount <= 0
-      ? t("pom_groveEmpty")
+      ? t(words.empty)
       : lilyPadCount === 1
-        ? t("pom_groveOne")
-        : t("pom_groveCount", { count: lilyPadCount });
+        ? t(words.one)
+        : t(words.count, { count: lilyPadCount });
 
   // The HUD fades in once the camera has landed; the student can hide it to see
   // just the lake (the button that brings it back stays).
@@ -472,7 +478,7 @@ export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, pa
       style={{ background: night ? "#1c332d" : "#e8f1f2", animation: "haven-overlay-in 0.25s ease both" }}
       role="dialog"
       aria-modal="true"
-      aria-label={t("pom_groveTitle")}
+      aria-label={t(words.title)}
     >
       <canvas
         ref={canvasRef}
@@ -497,13 +503,13 @@ export function GroveModal({ open, onClose, onGroups, lilyPadCount, showHavi, pa
         {/* top: title + count, day/night, close */}
         <div className="flex items-start justify-between gap-3 px-3 sm:px-5">
           <div className={`rounded-2xl px-4 py-2.5 flex-1 min-w-0 max-w-sm ${hud}`} style={GLASS}>
-            <h2 className="font-display text-lg leading-tight">{t("pom_groveTitle")}</h2>
+            <h2 className="font-display text-lg leading-tight">{t(words.title)}</h2>
             <p className="text-[13px] mt-0.5" style={{ opacity: 0.8 }}>
               {subtitle}
             </p>
             {legend.length > 0 && (
               <p className="text-[11.5px] mt-1" style={{ opacity: 0.62 }}>
-                {t("pom_treeRule")}
+                {t(words.rule)}
               </p>
             )}
           </div>

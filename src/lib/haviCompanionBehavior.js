@@ -61,7 +61,7 @@ export function chooseSharedMotion(context, last, random = Math.random) {
 }
 
 const COMPANION_CARD_SELECTOR = '[data-havi-role],[data-havi-card],[data-havi-course-id]';
-export const COMPANION_AVOID_SELECTOR = "nav,aside,header,footer,[role='navigation'],[data-havi-avoid],figure,picture,svg,canvas,[aria-hidden='true'],[role='dialog'],[data-hero],[class*='mockup'],[class*='preview'],[class*='illustration']";
+export const COMPANION_AVOID_SELECTOR = "nav,aside,header,footer,[role='navigation'],[data-havi-avoid],figure,picture,svg,canvas,[aria-hidden='true'],[role='dialog'],[data-hero],[class*='mockup'],[class*='preview'],[class*='illustration'],[data-notes-shell]";
 
 // Match Havi's outer-card discovery on pages without explicit role markers.
 // Called only when choosing a destination, never on every animation frame.

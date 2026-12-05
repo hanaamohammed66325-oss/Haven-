@@ -23,9 +23,11 @@
  */
 
 import { useEffect } from "react";
+import { isNativeApp } from "@/lib/native/platform";
 
 export default function RegisterSW() {
   useEffect(() => {
+    if (isNativeApp()) return;
     if (!("serviceWorker" in navigator)) return;
     if (process.env.NODE_ENV !== "production") return;
 

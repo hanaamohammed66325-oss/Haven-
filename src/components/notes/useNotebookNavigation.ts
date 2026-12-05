@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { flushSync } from 'react-dom';
 import { canPinch, isUnambiguousPalm, type NavigationContact } from '@/lib/notes/touchNavigation';
+import { noteRenderScheduler } from '@/lib/notes/renderScheduler';
 
 type TouchPoint = { x: number; y: number };
 type Pinch = TouchPoint & { distance: number };
@@ -60,7 +60,8 @@ export function framePan(root: Pick<HTMLElement, 'scrollLeft' | 'scrollTop'>, re
 
 // A notebook owns navigation, including fingers placed on different pages or gaps.
 // Each canvas retains ownership of its one-pointer editing gesture.
-export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>, onZoom: ZoomAt, palmRejection = false, pullToAdd: PullToAdd = null, nativeScroll = true) {
+export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>, onZoom: ZoomAt, palmRejection = false, pullToAdd: PullToAdd = null, nativeScroll = true, onZoomGesture?: (active: boolean, cancelled?: boolean) => void, surfaceKey?: boolean) {
+  const gestureRef = useRef(onZoomGesture); gestureRef.current = onZoomGesture;
   const nativeRef = useRef(nativeScroll); nativeRef.current = nativeScroll;
   const zoomRef = useRef(onZoom); zoomRef.current = onZoom;
   const palmRejectionRef = useRef(palmRejection); palmRejectionRef.current = palmRejection;
@@ -86,6 +87,20 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
     let pull: { pointerId: number; start: TouchPoint; distance: number; direction: 'vertical' | 'horizontal' } | null = null;
     let queued: ZoomUpdate | null = null;
     let frame = 0;
+    let zooming = false;
+    const activityOwner = {};
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const markMoving = () => {
+      noteRenderScheduler.activity(activityOwner, true, 'navigation');
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => { if (!zooming) noteRenderScheduler.activity(activityOwner, false); }, 180);
+    };
+    const zoomGesture = (active: boolean, cancelled = false) => {
+      if (zooming === active) return; zooming = active;
+      if (active) markMoving();
+      gestureRef.current?.(active, cancelled);
+      if (!active) markMoving();
+    };
     const cancelEditing = () => { for (const cancel of cancellations.current) cancel(); };
     const flush = () => {
       pan.flush();
@@ -93,11 +108,11 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
       frame = 0;
       const update = queued; queued = null;
       // Commit the scale and scroll anchor together before the next pointer sample.
-      if (update) flushSync(() => zoomRef.current(update.factor, update.x, update.y, update.originX, update.originY));
+      if (update) zoomRef.current(update.factor, update.x, update.y, update.originX, update.originY);
     };
     const discard = () => { pan.discard(); if (frame) cancelAnimationFrame(frame); frame = 0; queued = null; };
     const reset = () => {
-      discard(); cancelEditing(); pinch = null; claimed = false; pull = null; pullRef.current?.onProgress(0);
+      discard(); zoomGesture(false, true); cancelEditing(); pinch = null; claimed = false; pull = null; pullRef.current?.onProgress(0);
       const ids = [...touches.keys()]; touches.clear();
       for (const id of ids) if (root.hasPointerCapture(id)) root.releasePointerCapture(id);
     };
@@ -109,14 +124,22 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
     };
     const capture = (id: number) => { try { root.setPointerCapture(id); } catch { /* Synthetic tests or a completed pointer may not have capture. */ } };
     const down = (event: PointerEvent) => {
-      if (event.pointerType === 'pen') { reset(); cancelNativePull(); nativePinch = false; root.removeEventListener('touchmove', preventNativeMove, true); root.scrollTop = root.scrollTop; root.scrollLeft = root.scrollLeft; pens.add(event.pointerId); lastPenAt = performance.now(); return; }
+      if (event.target instanceof Element && event.target.closest('[data-note-ruler-handle]')) return;
+      if (event.pointerType === 'pen') {
+        // A resting finger must not make the next Pencil contact undo a pinch.
+        if (zooming) { flush(); zoomGesture(false); }
+        reset(); cancelNativePull(); nativePinch = false; nativePan = null;
+        root.removeEventListener('touchmove', preventNativeMove, true);
+        root.scrollTop = root.scrollTop; root.scrollLeft = root.scrollLeft;
+        pens.add(event.pointerId); lastPenAt = performance.now(); return;
+      }
       if (event.pointerType !== 'touch') return;
       if (nativeRef.current) return;
       if (!touches.size) pan.begin();
       if (pens.size || (palmRejectionRef.current && isUnambiguousPalm(event.width, event.height))) { stop(event); return; }
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY, width: event.width, height: event.height });
       if (canPinch([...touches.values()], pens.size > 0)) {
-        flush(); cancelEditing(); claimed = true; pinch = pair(); pull = null; pullRef.current?.onProgress(0);
+        flush(); cancelEditing(); claimed = true; pinch = pair(); zoomGesture(true); pull = null; pullRef.current?.onProgress(0);
         for (const id of touches.keys()) capture(id);
         stop(event);
       } else if (blocked() || (palmRejectionRef.current && Math.max(event.width, event.height) >= 30)) {
@@ -158,8 +181,14 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
         pinch = next;
         if (!frame) frame = requestAnimationFrame(flush);
       } else {
-        if (queued) flush();
-        pan.move(event.clientX - previousPoint.x, event.clientY - previousPoint.y);
+        if (zooming) {
+          if (queued) { queued.x = event.clientX; queued.y = event.clientY; }
+          else queued = { factor: 1, x: event.clientX, y: event.clientY, originX: previousPoint.x, originY: previousPoint.y };
+          if (!frame) frame = requestAnimationFrame(flush);
+        } else {
+          if (queued) flush();
+          pan.move(event.clientX - previousPoint.x, event.clientY - previousPoint.y);
+        }
       }
     };
     const end = (event: PointerEvent) => {
@@ -167,7 +196,7 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
       if (event.pointerType !== 'touch' || !touches.has(event.pointerId)) return;
       if (claimed) {
         stop(event);
-        if (event.type === 'pointercancel') discard(); else { flush(); if (!pull && touches.size === 1) pan.release(); }
+        if (event.type === 'pointercancel') discard(); else { flush(); if (!pull && touches.size === 1 && !zooming) pan.release(); }
       } else {
         // The ink canvas can own a one-finger pan; retain its final movement too.
         if (event.type === 'pointercancel') pan.discard(); else if (touches.size === 1) pan.release(); else pan.flush();
@@ -178,19 +207,26 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
         if (complete) pullRef.current?.onCommit();
       }
       touches.delete(event.pointerId); pinch = pair();
+      if (touches.size < 2) zoomGesture(false, event.type === 'pointercancel');
       if (!touches.size) claimed = false;
     };
     const lost = (event: PointerEvent) => {
+      // Native scrolling owns its gesture through TouchEvents. Browsers release
+      // pointer capture while those touches are still pinching; that release
+      // must not roll back the visual transform before touchend commits it.
+      if (nativeRef.current && event.pointerType === 'touch') return;
       // Transferring capture from a canvas to this viewport is intentional.
       if (claimed && event.target !== root) return;
       if (touches.has(event.pointerId)) { discard(); touches.delete(event.pointerId); pinch = pair(); cancelEditing(); }
       if (pull?.pointerId === event.pointerId) { pull = null; pullRef.current?.onProgress(0); }
       if (!touches.size) claimed = false;
+      if (!touches.size) zoomGesture(false, true);
       if (pens.delete(event.pointerId)) lastPenAt = performance.now();
     };
     // Native finger panning is deliberately passive: Safari owns its compositor
     // fling and deceleration. Only a deliberate pinch or palm is intercepted.
     let nativePinch = false;
+    let nativePan: TouchPoint | null = null;
     let nativePull: { start: TouchPoint; remaining: number; direction: 'vertical' | 'horizontal'; distance: number; rejected: boolean } | null = null;
     const nativeContacts = (event: TouchEvent) => Array.from(event.touches)
       .filter(touch => (touch as Touch & { touchType?: string }).touchType !== 'stylus')
@@ -199,15 +235,17 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
     const nativeBlocked = (contacts: NavigationContact[]) => pens.size > 0 || contacts.some(point => palmRejectionRef.current && isUnambiguousPalm(point.width, point.height));
     const stopTouch = (event: TouchEvent) => { if (event.cancelable) event.preventDefault(); };
     const nativePair = (contacts: NavigationContact[]): Pinch => ({ x: (contacts[0].x + contacts[1].x) / 2, y: (contacts[0].y + contacts[1].y) / 2, distance: Math.max(1, Math.hypot(contacts[0].x - contacts[1].x, contacts[0].y - contacts[1].y)) });
-    const preventNativeMove = (event: TouchEvent) => { if (nativePinch) stopTouch(event); };
+    const preventNativeMove = (event: TouchEvent) => { if (nativePinch || nativePan) stopTouch(event); };
     const touchStart = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-note-ruler-handle]')) return;
       if (!nativeRef.current) return;
       const contacts = nativeContacts(event);
       if (nativeBlocked(contacts)) { stopTouch(event); cancelNativePull(); return; }
       if (canPinch(contacts, pens.size > 0)) {
-        stopTouch(event); cancelEditing(); cancelNativePull(); nativePinch = true; pinch = nativePair(contacts);
+        stopTouch(event); pan.discard(); nativePan = null; cancelEditing(); cancelNativePull(); nativePinch = true; pinch = nativePair(contacts); zoomGesture(true);
         root.addEventListener('touchmove', preventNativeMove, { capture: true, passive: false });
       } else if (contacts.length === 1 && !nativePinch) {
+        if (event.target instanceof Element && event.target.closest('[data-note-text-layer]')) { cancelNativePull(); return; }
         const config = pullRef.current;
         const horizontal = config?.direction === 'horizontal';
         const max = horizontal ? root.scrollWidth - root.clientWidth : root.scrollHeight - root.clientHeight;
@@ -216,6 +254,7 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
       } else { cancelNativePull(); }
     };
     const touchMove = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-note-ruler-handle]')) return;
       if (!nativeRef.current) return;
       const contacts = nativeContacts(event);
       if (nativeBlocked(contacts)) { cancelNativePull(); return; }
@@ -226,6 +265,9 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
         else queued = { factor, x: next.x, y: next.y, originX: pinch.x, originY: pinch.y };
         pinch = next;
         if (!frame) frame = requestAnimationFrame(flush);
+      } else if (nativePan && contacts.length === 1) {
+        const point = contacts[0];
+        pan.move(point.x - nativePan.x, point.y - nativePan.y); nativePan = point;
       } else if (nativePull && contacts.length === 1) {
         const point = contacts[0], horizontal = nativePull.direction === 'horizontal';
         const forward = horizontal ? nativePull.start.x - point.x : nativePull.start.y - point.y;
@@ -236,12 +278,22 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
       }
     };
     const touchEnd = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-note-ruler-handle]')) return;
       if (!nativeRef.current) return;
       const contacts = nativeContacts(event);
       if (nativePinch) {
         stopTouch(event);
         if (event.type === 'touchcancel') discard(); else flush();
-        if (!contacts.length) { nativePinch = false; pinch = null; root.removeEventListener('touchmove', preventNativeMove, true); }
+        if (contacts.length < 2) {
+          nativePinch = false; pinch = null; zoomGesture(false, event.type === 'touchcancel');
+          // The browser cannot resume a pan it already surrendered to the
+          // pinch. Carry the remaining finger until release, then coast.
+          nativePan = event.type !== 'touchcancel' && contacts.length === 1 ? contacts[0] : null;
+          if (nativePan) pan.begin(); else root.removeEventListener('touchmove', preventNativeMove, true);
+        }
+      } else if (nativePan && !contacts.length) {
+        if (event.type === 'touchcancel') pan.discard(); else pan.release();
+        nativePan = null; root.removeEventListener('touchmove', preventNativeMove, true);
       }
       if (!contacts.length) {
         const config = pullRef.current;
@@ -253,7 +305,8 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
         if (complete) config?.onCommit();
       } else if (contacts.length !== 1) cancelNativePull();
     };
-    const blur = () => { reset(); pens.clear(); nativePinch = false; root.removeEventListener('touchmove', preventNativeMove, true); cancelNativePull(); };
+    const blur = () => { reset(); pens.clear(); nativePinch = false; nativePan = null; root.removeEventListener('touchmove', preventNativeMove, true); cancelNativePull(); };
+    root.addEventListener('scroll', markMoving, { passive: true });
     root.addEventListener('pointerdown', down, { capture: true, passive: false });
     root.addEventListener('pointermove', move, { capture: true, passive: false });
     root.addEventListener('pointerup', end, true);
@@ -276,9 +329,12 @@ export function useNotebookNavigation(viewport: RefObject<HTMLDivElement | null>
       root.removeEventListener('touchend', touchEnd, true);
       root.removeEventListener('touchcancel', touchEnd, true);
       window.removeEventListener('blur', blur);
+      root.removeEventListener('scroll', markMoving);
+      if (idleTimer) clearTimeout(idleTimer);
+      noteRenderScheduler.activity(activityOwner, false);
       discard();
       if (panRef.current === pan) panRef.current = null;
     };
-  }, [viewport]);
+  }, [viewport, surfaceKey]);
   return { registerTouchCancellation: register, panBy };
 }

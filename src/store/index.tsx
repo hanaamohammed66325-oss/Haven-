@@ -37,6 +37,7 @@ import type {
   GpaMode,
   PomodoroSettings,
   PomodoroStats,
+  PomodoroBiome,
   TaskFocus,
   TermCheck,
   PastTerm,
@@ -45,7 +46,7 @@ import type {
   AttendanceRule,
   PersonalAttendanceRule,
 } from "@/types";
-import { COMPANION_KINDS, isCompanionKind } from "@/types";
+import { isCompanionKind } from "@/types";
 import { useReferralSession } from "@/lib/useReferralSession";
 import type { ReferralProgram } from "@/lib/referrals";
 import { canUseReferralReward, filterReferralPreferences } from "@/lib/referralRewards";
@@ -371,6 +372,7 @@ const defaultPomodoroSettings: PomodoroSettings = {
   soundEnabled: true,
   autoStartBreaks: false,
   autoStartFocus: false,
+  biome: "lake",
 };
 
 const defaultPomodoroStats: PomodoroStats = {
@@ -410,6 +412,8 @@ function readPomodoroStats(raw: unknown, semester?: AchievementSemester): Pomodo
   };
   return semester ? { ...stats, achievementHistory: prepareAchievementHistory(stats, semester) } : stats;
 }
+
+const POMODORO_BIOMES = new Set<PomodoroBiome>(["lake", "mushroom"]);
 
 // The server's progress has moved on from what this screen holds (another
 // device counted a day, a check-in, a badge…).
@@ -1407,6 +1411,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           pomodoroSettings: {
             ...defaultPomodoroSettings,
             ...((prefs.pomodoroSettings as Partial<PomodoroSettings>) ?? {}),
+            biome: POMODORO_BIOMES.has((prefs.pomodoroSettings as Partial<PomodoroSettings> | undefined)?.biome as PomodoroBiome)
+              ? ((prefs.pomodoroSettings as Partial<PomodoroSettings>).biome as PomodoroBiome)
+              : "lake",
           },
           pomodoroStats: readPomodoroStats(semesterValue("pomodoroStats", null), { id: sem.id, name: sem.name, startDate: str(sem.startDate, defaultSemester.startDate), endDate: str(sem.endDate, defaultSemester.endDate) }),
           taskFocus: readTaskFocus(semesterValue("taskFocus", {})),

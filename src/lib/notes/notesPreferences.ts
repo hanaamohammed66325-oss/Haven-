@@ -1,12 +1,49 @@
+import { applyToolPreferences, patchToolPreferences, TOOL_PREFERENCE_KEYS, type ToolPreferenceRecord } from './toolPreferences';
 import { noteScrollDirection, type EraserSettings, type HighlighterTuning, type InkTuning, type NoteScrollDirection, type PaperStyle, type PenStyle, type ShapeHoldTool, type ShapeHoldSetting } from './types';
 import { validNoteFont, type ImportedNoteFont } from './fonts';
 import { DEFAULT_HANDWRITING, type HandwritingSettings } from './handwriting';
-
+import { DEFAULT_SELECTION, safeSelection, type SelectionSettings } from './selection';
 import { localDataWriteAllowed } from '../accountReset';
+import { safeExtraPreferences, type ExtraNotesPreferences } from './preferenceDefaults';
+import { isPencilTexture } from './pencilTexture';
 
 const keyFor = (scope: string) => `haven-notes-preferences:${scope}`;
 
-export interface NotesPreferences {
+export const NOTES_PREFERENCES_CHANGE = 'haven-notes-preferences-change';
+interface PreferenceSession {
+  read: () => ToolPreferenceRecord | undefined;
+  write: (changes: Record<string, unknown>) => boolean;
+}
+const sessions = new Map<string, PreferenceSession>();
+export function bindNotesPreferences(scope: string, session: PreferenceSession): () => void {
+  sessions.set(scope, session);
+  return () => { if (sessions.get(scope) === session) sessions.delete(scope); };
+}
+export function announceNotesPreferences(scope: string) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NOTES_PREFERENCES_CHANGE, { detail: { scope } }));
+}
+export function listenNotesPreferences(scope: string, refresh: () => void): () => void {
+  const listener = (event: Event) => { if ((event as CustomEvent<{ scope: string }>).detail?.scope === scope) refresh(); };
+  window.addEventListener(NOTES_PREFERENCES_CHANGE, listener);
+  return () => window.removeEventListener(NOTES_PREFERENCES_CHANGE, listener);
+}
+function legacyPreferences(scope: string): Record<string, unknown> {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(keyFor(scope)) ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
+}
+export function migrateNotesToolPreferences(scope: string): ToolPreferenceRecord {
+  // Legacy choices are a fallback, never newer than a choice already synced elsewhere.
+  const legacy = legacyPreferences(scope);
+  const safe = readNotesPreferences(scope);
+  const values = Object.fromEntries(Object.keys(legacy).filter(key => TOOL_PREFERENCE_KEYS.has(key)).map(key => [key, safe[key as keyof NotesPreferences]]));
+  return patchToolPreferences(undefined, values, 0);
+}
+
+export type NotesAppearance = 'auto' | 'light' | 'dark' | 'black';
+export interface NotesPreferences extends ExtraNotesPreferences {
+  selection: SelectionSettings;
   importedFonts?: ImportedNoteFont[];
   fontOrder?: string[];
   handwriting?: HandwritingSettings;
@@ -20,7 +57,8 @@ export interface NotesPreferences {
   openAsTabs: boolean;
   autoOpenImport: boolean;
   recentTemplates: PaperStyle[];
-  appearance: 'auto' | 'light' | 'dark';
+  /** Device-only Notes chrome; 'black' is the true-black (OLED) interface. */
+  appearance: NotesAppearance;
   toolLooks: Partial<Record<string, { color: string; width: number }>>;
   textSize: number;
   clockFormat: '12' | '24';
@@ -40,7 +78,7 @@ export const DEFAULT_SHAPE_HOLD: Record<ShapeHoldTool, ShapeHoldSetting> = {
   pen: { enabled: true, delayMs: 1000 }, pencil: { enabled: true, delayMs: 1000 }, highlighter: { enabled: false, delayMs: 1000 },
 };
 export const DEFAULT_ERASER_SETTINGS: EraserSettings = { mode: 'stroke', size: 14, convertedText: 'word', scratchEnabled: true, scratchMode: 'strike', targets: { pen: true, pencil: true, highlighter: true, shapes: true }, autoDeselect: false, ignoreStylus: false };
-const fallback: NotesPreferences = { scrollDirection: 'vertical', ink: DEFAULT_INK_TUNING, penProfiles: DEFAULT_PEN_PROFILES, pencilInk: DEFAULT_INK_TUNING, highlighter: DEFAULT_HIGHLIGHTER_TUNING, shapeHold: DEFAULT_SHAPE_HOLD, eraser: DEFAULT_ERASER_SETTINGS, openAsTabs: true, autoOpenImport: true, recentTemplates: [], appearance: 'auto', toolLooks: {}, textSize: 22, clockFormat: '24' };
+const fallback: NotesPreferences = { ...safeExtraPreferences(null), selection: DEFAULT_SELECTION, scrollDirection: 'vertical', ink: DEFAULT_INK_TUNING, penProfiles: DEFAULT_PEN_PROFILES, pencilInk: DEFAULT_INK_TUNING, highlighter: DEFAULT_HIGHLIGHTER_TUNING, shapeHold: DEFAULT_SHAPE_HOLD, eraser: DEFAULT_ERASER_SETTINGS, openAsTabs: true, autoOpenImport: true, recentTemplates: [], appearance: 'auto', toolLooks: {}, textSize: 22, clockFormat: '24' };
 function safeImportedFonts(value: unknown): ImportedNoteFont[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -67,10 +105,10 @@ const safeLooks = (value: unknown): NotesPreferences['toolLooks'] => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const looks: NotesPreferences['toolLooks'] = {};
   for (const [tool, entry] of Object.entries(value)) {
-    if (!['pen', 'pencil', 'highlighter', 'line', 'arrow', 'triangle', 'square', 'rectangle', 'circle', 'ellipse', 'polygon', 'diamond', 'pentagon', 'star', 'text'].includes(tool)) continue;
+    if (!['pen', 'pencil', 'highlighter', 'line', 'arrow', 'triangle', 'square', 'rectangle', 'circle', 'ellipse', 'polygon', 'diamond', 'pentagon', 'star', 'text', 'fill', 'lasso'].includes(tool)) continue;
     if (!entry || typeof entry !== 'object') continue;
     const look = entry as Record<string, unknown>;
-    if (typeof look.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(look.color) && typeof look.width === 'number' && Number.isFinite(look.width) && look.width >= 1 && look.width <= 40) looks[tool] = { color: look.color, width: look.width };
+    if (typeof look.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(look.color) && typeof look.width === 'number' && Number.isFinite(look.width) && look.width >= .1 && look.width <= 40) looks[tool] = { color: look.color, width: look.width };
   }
   return looks;
 };
@@ -122,6 +160,7 @@ function safeInk(value: unknown): InkTuning {
     tipFlatness: unit('tipFlatness', DEFAULT_INK_TUNING.tipFlatness),
     speedSensitivity: unit('speedSensitivity', DEFAULT_INK_TUNING.speedSensitivity),
     response: unit('response', 0),
+    ...(isPencilTexture(source.pencilTexture) ? { pencilTexture: source.pencilTexture } : {}),
   };
 }
 
@@ -137,11 +176,11 @@ function safePenProfiles(value: unknown, legacy: InkTuning): Record<PenStyle, In
 export function readNotesPreferences(scope: string): NotesPreferences {
   if (!scope || typeof window === 'undefined') return fallback;
   try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(keyFor(scope)) ?? 'null');
+    const value: unknown = applyToolPreferences(legacyPreferences(scope), sessions.get(scope)?.read());
     if (!value || typeof value !== 'object') return fallback;
-    const saved = value as { handwriting?: unknown; fontOrder?: unknown; importedFonts?: unknown; scrollDirection?: unknown; ink?: unknown; penProfiles?: unknown; pencilInk?: unknown; highlighter?: unknown; shapeHold?: unknown; eraser?: unknown; openAsTabs?: unknown; autoOpenImport?: unknown; recentTemplates?: unknown; appearance?: unknown; toolLooks?: unknown; textSize?: unknown; clockFormat?: unknown };
+    const saved = value as { selection?: unknown; handwriting?: unknown; fontOrder?: unknown; importedFonts?: unknown; scrollDirection?: unknown; ink?: unknown; penProfiles?: unknown; pencilInk?: unknown; highlighter?: unknown; shapeHold?: unknown; eraser?: unknown; openAsTabs?: unknown; autoOpenImport?: unknown; recentTemplates?: unknown; appearance?: unknown; toolLooks?: unknown; textSize?: unknown; clockFormat?: unknown };
     const ink = safeInk(saved.ink);
-    return { handwriting: safeHandwriting(saved.handwriting), fontOrder: Array.isArray(saved.fontOrder) ? [...new Set(saved.fontOrder.filter(validNoteFont))].slice(0, 50) : [], importedFonts: safeImportedFonts(saved.importedFonts), scrollDirection: noteScrollDirection(saved.scrollDirection), ink, penProfiles: safePenProfiles(saved.penProfiles, ink), pencilInk: safeInk(saved.pencilInk ?? saved.ink), highlighter: safeHighlighter(saved.highlighter), shapeHold: safeShapeHold(saved.shapeHold), eraser: safeEraser(saved.eraser), openAsTabs: saved.openAsTabs !== false, autoOpenImport: saved.autoOpenImport !== false, recentTemplates: safeRecentTemplates(saved.recentTemplates), appearance: saved.appearance === 'dark' || saved.appearance === 'light' ? saved.appearance : 'auto', toolLooks: safeLooks(saved.toolLooks), textSize: typeof saved.textSize === 'number' && Number.isFinite(saved.textSize) && saved.textSize >= 12 && saved.textSize <= 64 ? saved.textSize : 22, clockFormat: saved.clockFormat === '12' ? '12' : '24' };
+    return { ...safeExtraPreferences(saved), selection: safeSelection(saved.selection), handwriting: safeHandwriting(saved.handwriting), fontOrder: Array.isArray(saved.fontOrder) ? [...new Set(saved.fontOrder.filter(validNoteFont))].slice(0, 50) : [], importedFonts: safeImportedFonts(saved.importedFonts), scrollDirection: noteScrollDirection(saved.scrollDirection), ink, penProfiles: safePenProfiles(saved.penProfiles, ink), pencilInk: safeInk(saved.pencilInk ?? saved.ink), highlighter: safeHighlighter(saved.highlighter), shapeHold: safeShapeHold(saved.shapeHold), eraser: safeEraser(saved.eraser), openAsTabs: saved.openAsTabs !== false, autoOpenImport: saved.autoOpenImport !== false, recentTemplates: safeRecentTemplates(saved.recentTemplates), appearance: saved.appearance === 'dark' || saved.appearance === 'light' || saved.appearance === 'black' ? saved.appearance : 'auto', toolLooks: safeLooks(saved.toolLooks), textSize: typeof saved.textSize === 'number' && Number.isFinite(saved.textSize) && saved.textSize >= 12 && saved.textSize <= 64 ? saved.textSize : 22, clockFormat: saved.clockFormat === '12' ? '12' : '24' };
   } catch {
     return fallback;
   }
@@ -152,7 +191,9 @@ export function saveNotesPreferences(scope: string, preferences: Partial<NotesPr
   if (!localDataWriteAllowed(scope)) return false;
   try {
     const current = readNotesPreferences(scope);
-    window.localStorage.setItem(keyFor(scope), JSON.stringify({
+    const normalized = {
+      ...safeExtraPreferences({ ...current, ...preferences }),
+      selection: safeSelection(preferences.selection ?? current.selection),
       importedFonts: safeImportedFonts(preferences.importedFonts ?? current.importedFonts),
       handwriting: safeHandwriting(preferences.handwriting ?? current.handwriting),
       fontOrder: [...new Set((preferences.fontOrder ?? current.fontOrder ?? []).filter(validNoteFont))].slice(0, 50),
@@ -167,10 +208,23 @@ export function saveNotesPreferences(scope: string, preferences: Partial<NotesPr
       autoOpenImport: preferences.autoOpenImport ?? current.autoOpenImport,
       recentTemplates: safeRecentTemplates(preferences.recentTemplates ?? current.recentTemplates),
       appearance: preferences.appearance ?? current.appearance,
-      toolLooks: safeLooks(preferences.toolLooks ?? current.toolLooks),
+      toolLooks: safeLooks({ ...current.toolLooks, ...preferences.toolLooks }),
       textSize: preferences.textSize ?? current.textSize,
       clockFormat: preferences.clockFormat ?? current.clockFormat,
-    }));
+    };
+    const toolChanges = Object.fromEntries(Object.keys(preferences).filter(key => TOOL_PREFERENCE_KEYS.has(key)).map(key => [key, normalized[key as keyof typeof normalized]]));
+    if (Object.keys(toolChanges).length && !sessions.get(scope)?.write(toolChanges)) return false;
+    if (Object.keys(preferences).some(key => !TOOL_PREFERENCE_KEYS.has(key))) {
+      // Keep legacy tool values for older clients, but never write a second copy of new choices.
+      const local: Record<string, unknown> = { ...normalized };
+      const legacy = legacyPreferences(scope);
+      for (const key of TOOL_PREFERENCE_KEYS) {
+        if (Object.hasOwn(legacy, key)) local[key] = legacy[key];
+        else delete local[key];
+      }
+      window.localStorage.setItem(keyFor(scope), JSON.stringify(local));
+    }
+    if (preferences.importedFonts || preferences.fontOrder) window.dispatchEvent(new CustomEvent('haven-notes-fonts-change', { detail: { scope } }));
     return true;
   } catch {
     return false;

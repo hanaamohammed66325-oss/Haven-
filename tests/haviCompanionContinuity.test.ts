@@ -41,6 +41,24 @@ test('a suspended Motion owner resumes at its old position even after a long hid
  }finally{actor.dispose();}
 });
 
+test('both pets finish folding and planting their feet after a suspended partial reveal',()=>{
+ for(const kind of ['fox','tiger']){
+  const actor=createCompanionContinuity(kind);try{
+   const partial={...body(80),top:190};
+   actor.sample(partial,0);actor.pause(16);
+   actor.translate(-20,60);actor.resume(100000);
+   const target={...body(60,'curl'),top:227};
+   let resumed=actor.sample(target,100000);
+   assert.equal(resumed.left,60);assert.equal(resumed.top,250);
+   assert.equal(resumed.pose,'sniff');
+   for(let t=100016;t<=102000;t+=16)resumed=actor.sample(target,t);
+   assert.ok(Math.abs(resumed.top-target.top)<.1);
+   assert.equal(resumed.left,target.left);assert.equal(resumed.pose,'curl');
+   assert.equal(resumed.phase,0);assert.equal(actor.settled(),true);
+  }finally{actor.dispose();}
+ }
+});
+
 test('fold/wake use existing pixel poses and never an instant sleeping-to-standing switch',()=>{
  const actor=createCompanionContinuity('tiger');try{
   actor.sample(body(20,'curl'),0);assert.equal(actor.sample(body(20),16).pose,'curl');

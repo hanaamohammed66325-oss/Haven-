@@ -2,12 +2,12 @@
 import { InteractionButton } from "@/components/motion/Interaction";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Camera, Check, User, Trash2, Mail, Lock, Award } from "@/components/motion/icons";
 import { ATTENDANCE_BADGES, BADGES, badgesForTier, earnedBadgeCount, getBadgeThreshold, getBadgePercent } from "@/lib/gamification";
 import { hasActiveAccess } from "@/lib/premium";
 import { callFunction } from "@/lib/supabase";
 import { PENDING_EMAIL_CHANGE_KEY } from "@/lib/auth";
+import { UsernameForm } from "@/components/workspaceHub/UsernameForm";
 import { badgeContext, useStore } from "@/store";
 import { useT, usePageTitle } from "@/i18n";
 import type { TranslationKey } from "@/i18n/translations/en";
@@ -18,6 +18,7 @@ import { SubscriptionSection } from "@/components/SubscriptionSection";
 import { BadgeCrest, TierMedal } from "@/components/BadgeCrest";
 import { AcademicBanner } from "@/components/AcademicBanner";
 import { AcademicSettings } from "@/components/AcademicSettings";
+import { FriendSharingSettings } from "@/components/workspaceHub/FriendSharingSettings";
 import { GpaAccuracyCard } from "@/components/TermCheck";
 import { CollapseBody, CollapseToggle, CollapsibleSection, useCardCollapse } from "@/components/Collapsible";
 import AmbassadorPanel from "@/components/AmbassadorPanel";
@@ -58,8 +59,7 @@ export default function ProfilePage() {
   const { t } = useT();
   usePageTitle("nav_profile");
   const badgesFold = useCardCollapse("profile-badges");
-  const router = useRouter();
-  const { profile, sub, refresh } = useSubscription();
+  const { profile, sub } = useSubscription();
   const isPremium = hasActiveAccess(profile, sub);
   const {
     hydrated,
@@ -73,6 +73,7 @@ export default function ProfilePage() {
     semester,
     academic,
     pomodoroStats,
+    accountId,
     setProfileName,
     setProfilePhoto,
   } = useStore();
@@ -81,26 +82,9 @@ export default function ProfilePage() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [trialToast, setTrialToast] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  // Returning from checkout: /profile?subscribed=1.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("subscribed") === "1") {
-      refresh();
-      setTrialToast(true);
-      router.replace("/profile");
-    }
-  }, [refresh, router]);
-
-  useEffect(() => {
-    if (!trialToast) return;
-    const id = window.setTimeout(() => setTrialToast(false), 6000);
-    return () => window.clearTimeout(id);
-  }, [trialToast]);
 
   useEffect(() => {
     if (hydrated && !ready) {
@@ -215,6 +199,9 @@ export default function ProfilePage() {
             {t("save")}
           </InteractionButton>
         </div>
+        <div className="mt-8 border-t pt-7" style={border} data-tour="profile-username">
+          <UsernameForm />
+        </div>
       </Card>
 
       {/* Academic profile — user-specific settings live on the profile. */}
@@ -229,6 +216,7 @@ export default function ProfilePage() {
             {t("academicSectionDesc")}
           </p>
           <AcademicSettings />
+          <FriendSharingSettings key={accountId ?? "signed-out"} />
         </Card>
       </CollapsibleSection>
 
@@ -294,7 +282,7 @@ export default function ProfilePage() {
         return (
           <Card padding="p-5 sm:p-8" className="haven-stagger mt-8">
             <div
-              className="flex items-center justify-between"
+              className="flex flex-wrap items-center justify-between gap-2"
               style={{ marginBottom: badgesFold.open ? "1.5rem" : 0, transition: "margin-bottom 0.35s ease" }}
             >
               <h2 className="font-display text-lg flex items-center gap-2" style={{ color: "var(--color-ink)" }}>
@@ -358,17 +346,6 @@ export default function ProfilePage() {
       <ChangeEmailModal open={emailOpen} onClose={() => setEmailOpen(false)} />
       <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
 
-      {/* Trial-activated confirmation */}
-      {trialToast && (
-        <div
-          className="fixed inset-x-0 bottom-6 z-50 mx-auto flex w-fit max-w-[90%] items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg"
-          style={{ background: "var(--color-ink)", color: "#fff" }}
-          role="status"
-        >
-          <Check size={16} strokeWidth={3} style={{ color: "var(--color-brass)" }} />
-          {t("trialActivated")}
-        </div>
-      )}
     </div>
   );
 }

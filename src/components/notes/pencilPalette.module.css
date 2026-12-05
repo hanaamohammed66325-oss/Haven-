@@ -1,0 +1,84 @@
+.palette {
+  position: fixed;
+  z-index: 65;
+  isolation: isolate;
+  pointer-events: none;
+  user-select: none;
+  color: var(--n-ink);
+  --rail: color-mix(in srgb, var(--n-panel) 95%, transparent);
+  --rail-context: color-mix(in srgb, var(--n-panel) 96%, var(--n-accent));
+}
+.palette[data-closing] * { pointer-events: none !important; }
+.arc, .track {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.track {
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  filter: drop-shadow(0 3px 4px color-mix(in srgb, var(--n-ink) 18%, transparent));
+}
+.railEdge { stroke: var(--n-line); stroke-width: 52; }
+.rail { stroke: var(--rail); stroke-width: 50; pointer-events: stroke; touch-action: none; }
+.details {
+  transform-origin: var(--detail-x, 50%) var(--detail-y, 50%);
+  animation: show-context .16s cubic-bezier(.2,.75,.25,1) backwards;
+}
+.details .rail { stroke: var(--rail-context); }
+.details .railEdge { stroke-width: 46; }
+.details .rail { stroke-width: 44; }
+.slot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.slot > button {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  clip-path: circle(50%);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.slot[data-slot-hidden] > button { pointer-events: none; }
+.slot > button:not(:disabled):hover, .slot > button[data-context] { color: var(--n-accent); background: var(--n-soft); }
+.slot > button[aria-pressed=true] {
+  color: var(--n-accent);
+  background: color-mix(in srgb, var(--n-panel) 74%, var(--n-accent));
+  border-color: color-mix(in srgb, var(--n-line) 45%, var(--n-accent));
+}
+.slot > button:focus-visible { outline: 2px solid var(--n-accent); outline-offset: -4px; }
+.slot > button:disabled { opacity: .35; cursor: default; }
+.slot > .step { color: var(--n-muted); }
+.slot > button svg { width: 20px; height: 20px; }
+.slot > button.step svg { width: 16px; height: 16px; }
+.details .slot > button svg { width: 18px; height: 18px; }
+.details .slot > button .eraserModeIcon { width: 24px; height: 24px; }
+.details .slot > button .adjustmentGlyph, .adjustmentGlyph { width: 22px; height: 20px; }
+.palette [data-note-arc-swatch] { width: 20px; height: 20px; border-radius: 50%; background: var(--swatch); border: 1px solid var(--n-line); }
+.palette [data-note-arc-size] { border-radius: 50%; background: currentColor; }
+.number { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.adjustmentFace {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  line-height: 1;
+  white-space: nowrap;
+}
+@keyframes show-context { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .details { animation: none; } }

@@ -1,7 +1,9 @@
+import { stickySelection } from './stickyNotes';
 import { getStroke } from "perfect-freehand";
-import type { InkPoint, InkStroke, NoteElement, NoteText, NoteTransform } from "./types";
-import { isShapeTool, shapePaths } from "./shapes";
+import type { FountainInk, InkPoint, InkStroke, NoteElement, NoteText, NoteTransform } from "./types";
+import { distanceToSegment, isShapeTool, shapePaths } from "./shapes";
 import { writingOutline } from './inkGeometry';
+import { drawFountainInk, eraseFountainInk, fountainPolygons, nativeInkField, nativeInkRings, nativeRingBounds, scaleFountainInk, strokeNativeInk } from './fountainInk';
 import { noteFontSpec } from './fonts';
 
 export interface Bounds { x: number; y: number; w: number; h: number }
@@ -10,10 +12,26 @@ export type ResizeCorner = 'nw' | 'ne' | 'se' | 'sw';
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const outlineExtents = new WeakMap<FountainInk, Bounds>();
 
 function strokeExtents(stroke: InkStroke): Bounds {
   if (!stroke.points.length) return { x: 0, y: 0, w: 0, h: 0 };
-  if ((stroke.renderer === 2 || stroke.renderer === 3 || stroke.renderer === 4) && !isShapeTool(stroke.tool)) {
+  const ink = strokeNativeInk(stroke);
+  if (ink) {
+    let bounds = outlineExtents.get(ink);
+    if (!bounds) {
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const ring of nativeInkRings(ink)) {
+        const box = nativeRingBounds(ring);
+        left = Math.min(left, box.left); top = Math.min(top, box.top);
+        right = Math.max(right, box.right); bottom = Math.max(bottom, box.bottom);
+      }
+      bounds = { x: left, y: top, w: right - left, h: bottom - top };
+      outlineExtents.set(ink, bounds);
+    }
+    return { ...bounds, x: stroke.points[0].x + bounds.x, y: stroke.points[0].y + bounds.y };
+  }
+  if ((stroke.renderer === 2 || stroke.renderer === 3 || stroke.renderer === 4 || stroke.renderer === 5 || stroke.renderer === 6) && !isShapeTool(stroke.tool)) {
     const outline = savedOutline(stroke);
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (const [x, y] of outline) { left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y); }
@@ -100,7 +118,7 @@ export function selectionBounds(elements: NoteElement[], ids: readonly string[])
 }
 
 export function strokeOutlinePoints(stroke: InkStroke, complete = true): number[][] {
-  if ((stroke.renderer === 2 || stroke.renderer === 3 || stroke.renderer === 4) && !isShapeTool(stroke.tool)) return writingOutline(stroke);
+  if ((stroke.renderer === 2 || stroke.renderer === 3 || stroke.renderer === 4 || stroke.renderer === 5 || stroke.renderer === 6) && !isShapeTool(stroke.tool)) return writingOutline(stroke, complete);
   const tuning = stroke.tuning;
   const points = stroke.points.map((point, index) => {
     let pressure = stroke.pressure ? clamp(point.p, .02, 1) : .5;
@@ -152,6 +170,11 @@ export function strokeOutlinePoints(stroke: InkStroke, complete = true): number[
   });
 }
 
+/** Held-shape recognition changes the tool but keeps the original marker settings. */
+export function isHighlighterStroke(stroke: Pick<InkStroke, "tool" | "highlight">): boolean {
+  return stroke.tool === 'highlighter' || Boolean(stroke.highlight);
+}
+
 /** Opacity shared by committed ink and the single-frame live preview. */
 export function strokeOpacity(stroke: Pick<InkStroke, "tool" | "highlight">): number {
   return stroke.highlight?.opacity ?? (stroke.tool === "highlighter" ? .24 : 1);
@@ -192,6 +215,7 @@ function savedOutline(stroke: InkStroke): number[][] {
 function drawStrokeGeometry(ctx: CanvasRenderingContext2D, stroke: InkStroke, complete: boolean): void {
   const ends = strokeEndpoints(stroke);
   if (!ends) return;
+  if (strokeNativeInk(stroke)) { drawFountainInk(ctx, stroke); return; }
   if (isShapeTool(stroke.tool)) {
     for (const path of shapePaths(stroke)) {
       if (!path.points.length) continue;
@@ -214,7 +238,7 @@ function drawStrokeGeometry(ctx: CanvasRenderingContext2D, stroke: InkStroke, co
 function prepareStrokeContext(ctx: CanvasRenderingContext2D, stroke: InkStroke, alpha: number) {
   ctx.strokeStyle = stroke.color;
   ctx.fillStyle = stroke.color;
-  ctx.lineWidth = Math.max(.5, stroke.width);
+  ctx.lineWidth = Math.max(.1, stroke.width);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.globalAlpha *= alpha;
@@ -222,6 +246,7 @@ function prepareStrokeContext(ctx: CanvasRenderingContext2D, stroke: InkStroke, 
 
 export function drawStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, complete = true): void {
   ctx.save();
+  if (isHighlighterStroke(stroke)) ctx.globalCompositeOperation = 'multiply';
   rotateContext(ctx, stroke);
   prepareStrokeContext(ctx, stroke, strokeOpacity(stroke));
   drawStrokeGeometry(ctx, stroke, complete);
@@ -270,29 +295,26 @@ function fallbackTextWidth(value: string, fontSize: number) {
 const textFont = (size: number, options: Partial<NoteText>) => noteFontSpec(size, options);
 const textLineHeight = (size: number, options: Partial<NoteText>) => size * (options.lineSpacing ?? 1.35);
 
+let measuring: CanvasRenderingContext2D | null | undefined;
+/** Width of text in the given font; one shared canvas context, with a fallback outside the browser. */
+function textMeasurer(size: number, options: Partial<NoteText>): (value: string) => number {
+  if (measuring === undefined && typeof document !== "undefined") measuring = document.createElement("canvas").getContext("2d");
+  if (!measuring) return value => fallbackTextWidth(value, size);
+  const ctx = measuring, font = textFont(size, options);
+  return value => { ctx.font = font; return ctx.measureText(value).width; };
+}
+
 /** Height used by the editor and renderer for the same multiline wrapping rule. */
 export function measureTextElement(text: string, fontSize: number, width: number, options: Partial<NoteText> = {}): number {
   const size = Math.max(6, fontSize), available = Math.max(1, width);
-  let measure = (value: string) => fallbackTextWidth(value, size);
-  if (typeof document !== "undefined") {
-    const ctx = document.createElement("canvas").getContext("2d");
-    if (ctx) {
-      ctx.font = textFont(size, options);
-      measure = (value) => ctx.measureText(value).width;
-    }
-  }
-  const lines = wrappedLines(text, available, measure);
+  const lines = wrappedLines(text, available, textMeasurer(size, options));
   return Math.max(textLineHeight(size, options), lines.length * textLineHeight(size, options));
 }
 
 /** Same font, wrapping and alignment as Canvas text; boxes stay in page space. */
 export function textWordBoxes(element: NoteText): { text: string; x: number; y: number; w: number; h: number }[] {
   const size = Math.max(6, element.fontSize);
-  let measure = (value: string) => fallbackTextWidth(value, size);
-  if (typeof document !== 'undefined') {
-    const ctx = document.createElement('canvas').getContext('2d');
-    if (ctx) { ctx.font = textFont(size, element); measure = value => ctx.measureText(value).width; }
-  }
+  const measure = textMeasurer(size, element);
   const rtl = strongDirection(element.text) === 'rtl';
   const alignment = element.alignment && element.alignment !== 'auto' ? element.alignment : rtl ? 'right' : 'left';
   const height = textLineHeight(size, element);
@@ -312,7 +334,7 @@ export function eraseConvertedText(element: NoteText, point: Point, radius: numb
   const words = textWordBoxes(element), center = transformCenter(element);
   const hit = words.map(word => {
     const corners = [{ x: word.x, y: word.y }, { x: word.x + word.w, y: word.y }, { x: word.x + word.w, y: word.y + word.h }, { x: word.x, y: word.y + word.h }].map(p => transformPoint(p, element, center));
-    return pointInPolygon(point, corners) || corners.some((corner, index) => pointSegmentDistance(point, corner, corners[(index + 1) % corners.length]) <= radius);
+    return pointInPolygon(point, corners) || corners.some((corner, index) => distanceToSegment(point, corner, corners[(index + 1) % corners.length]) <= radius);
   });
   if (!hit.some(Boolean)) return [element];
   if (mode === 'line') return [];
@@ -365,6 +387,7 @@ export function drawElements(ctx: CanvasRenderingContext2D, elements: NoteElemen
 }
 
 export function translateElements(elements: NoteElement[], ids: string[], dx: number, dy: number): NoteElement[] {
+  ids = stickySelection(elements, ids);
   const selected = new Set(ids);
   return elements.map((element) => {
     if (!selected.has(element.id)) return element;
@@ -376,9 +399,10 @@ export function translateElements(elements: NoteElement[], ids: string[], dx: nu
 }
 
 export function expandSelectionGroups(elements: NoteElement[], ids: string[]): string[] {
-  const selected = new Set(ids);
+  if (!ids.length) return [];
+  const selected = new Set(stickySelection(elements, ids));
   const groups = new Set(elements.filter(element => selected.has(element.id) && element.groupId).map(element => element.groupId));
-  return elements.filter(element => selected.has(element.id) || (element.groupId && groups.has(element.groupId))).map(element => element.id);
+  return stickySelection(elements, elements.filter(element => selected.has(element.id) || (element.groupId && groups.has(element.groupId))).map(element => element.id));
 }
 
 export function groupElements(elements: NoteElement[], ids: string[], groupId: string): NoteElement[] {
@@ -407,11 +431,12 @@ export function reorderElements(elements: NoteElement[], ids: string[], directio
   return ordered;
 }
 
-function normalizeRotation(degrees: number): number {
+export function normalizeRotation(degrees: number): number {
   return ((degrees + 180) % 360 + 360) % 360 - 180;
 }
 
 export function rotateElements(elements: NoteElement[], ids: string[], degrees: number): NoteElement[] {
+  ids = stickySelection(elements, ids);
   const group = selectionBounds(elements, ids);
   if (!group || !Number.isFinite(degrees) || degrees === 0) return elements;
   const selected = new Set(ids), groupCenter = centerOf(group);
@@ -431,6 +456,7 @@ export function rotateElements(elements: NoteElement[], ids: string[], degrees: 
 }
 
 export function resizeElements(elements: NoteElement[], ids: string[], factor: number): NoteElement[] {
+  ids = stickySelection(elements, ids);
   const selected = new Set(ids);
   const group = selectionBounds(elements, ids);
   if (!group || !Number.isFinite(factor) || factor <= 0) return elements;
@@ -447,12 +473,17 @@ export function resizeElements(elements: NoteElement[], ids: string[], factor: n
   const scalePoint = (point: Point) => ({ x: cx + (point.x - cx) * safeFactor, y: cy + (point.y - cy) * safeFactor });
   return elements.map((element) => {
     if (!selected.has(element.id)) return element;
-    if (element.kind === "stroke") return {
-      ...element,
-      width: Math.max(.5, element.width * safeFactor),
-      ...(element.transformOrigin ? { transformOrigin: [scalePoint({ x: element.transformOrigin[0], y: element.transformOrigin[1] }).x, scalePoint({ x: element.transformOrigin[0], y: element.transformOrigin[1] }).y] as [number, number] } : {}),
-      points: element.points.map((point) => ({ ...point, ...scalePoint(point) })),
-    };
+    if (element.kind === "stroke") {
+      const ink = strokeNativeInk(element);
+      return {
+        ...element,
+        width: Math.max(.1, element.width * safeFactor),
+        ...(ink ? nativeInkField(element, scaleFountainInk(ink, safeFactor)) : {}),
+        ...(element.inputStep ? { inputStep: element.inputStep * safeFactor } : {}),
+        ...(element.transformOrigin ? { transformOrigin: [scalePoint({ x: element.transformOrigin[0], y: element.transformOrigin[1] }).x, scalePoint({ x: element.transformOrigin[0], y: element.transformOrigin[1] }).y] as [number, number] } : {}),
+        points: element.points.map((point) => ({ ...point, ...scalePoint(point) })),
+      };
+    }
     const origin = scalePoint(element);
     if (element.kind === "text") return {
       ...element, ...origin,
@@ -476,6 +507,7 @@ export function resizeCornerAtPoint(bounds: Bounds, point: Point, radius: number
 }
 
 export function resizeElementsFromCorner(elements: NoteElement[], ids: string[], corner: ResizeCorner, dragged: Point, lockAspect: boolean): NoteElement[] {
+  ids = stickySelection(elements, ids);
   const selected = new Set(ids);
   const group = selectionBounds(elements, ids);
   if (!group) return elements;
@@ -522,12 +554,6 @@ export function resizeElementsFromCorner(elements: NoteElement[], ids: string[],
   });
 }
 
-function pointSegmentDistance(point: Point, a: Point, b: Point): number {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  if (dx === 0 && dy === 0) return distance(point, a);
-  const t = clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy), 0, 1);
-  return distance(point, { x: a.x + dx * t, y: a.y + dy * t });
-}
 
 export function strokeHitTest(stroke: InkStroke, candidate: Point, radius = 6): boolean {
   if (!stroke.points.length) return false;
@@ -536,11 +562,19 @@ export function strokeHitTest(stroke: InkStroke, candidate: Point, radius = 6): 
     || candidate.y < bounds.y - radius || candidate.y > bounds.y + bounds.h + radius) return false;
   const center = transformCenter(stroke);
   const world = (point: Point) => transformPoint(point, stroke, center);
+  if (strokeNativeInk(stroke)) {
+    for (const polygon of fountainPolygons(stroke)) {
+      const points = polygon.map(world);
+      if (pointInPolygon(candidate, points) || points.some((point, index) =>
+        distanceToSegment(candidate, point, points[(index + 1) % points.length]) <= radius)) return true;
+    }
+    return false;
+  }
   if (!isShapeTool(stroke.tool)) {
     const outline = strokeOutlinePoints(stroke).map(([x, y]) => world({ x, y }));
     if (!outline.length) return false;
     if (pointInPolygon(candidate, outline)) return true;
-    return outline.some((point, index) => pointSegmentDistance(candidate, point, outline[(index + 1) % outline.length]) <= radius);
+    return outline.some((point, index) => distanceToSegment(candidate, point, outline[(index + 1) % outline.length]) <= radius);
   }
   const [a, b, c, d] = stroke.transform ?? [1, 0, 0, 1];
   const determinant = Math.abs(a * d - b * c);
@@ -553,7 +587,7 @@ export function strokeHitTest(stroke: InkStroke, candidate: Point, radius = 6): 
     const width = localLength && worldLength
       ? stroke.width * determinant * localLength / worldLength / 2
       : stroke.width / 2;
-    return pointSegmentDistance(candidate, start, end) <= radius + width;
+    return distanceToSegment(candidate, start, end) <= radius + width;
   });
   return shapePaths(stroke).some(path => {
     const points = path.points.map(world);
@@ -563,8 +597,21 @@ export function strokeHitTest(stroke: InkStroke, candidate: Point, radius = 6): 
 }
 
 /** Clip freehand centerlines against a page-space eraser circle, preserving editable fragments. */
+export function eraseNativeStrokeSweep(stroke: InkStroke, start: Point, end: Point, radius: number, whole: boolean): InkStroke[] {
+  const bounds = elementBounds(stroke);
+  if (Math.max(start.x, end.x) + radius < bounds.x || Math.min(start.x, end.x) - radius > bounds.x + bounds.w ||
+      Math.max(start.y, end.y) + radius < bounds.y || Math.min(start.y, end.y) - radius > bounds.y + bounds.h) return [stroke];
+  if (!stroke.rotation && !stroke.transform) return eraseFountainInk(stroke, end, radius, undefined, start, whole);
+  const center = transformCenter(stroke);
+  const world = (point: Point) => transformPoint(point, stroke, center);
+  return eraseFountainInk(stroke, end, radius, world, start, whole)
+    .map(fragment => fragment !== stroke && (fragment.transform || fragment.rotation || fragment.transformOrigin)
+      ? { ...fragment, transformOrigin: [center.x, center.y] } : fragment);
+}
+
 export function eraseStrokeSegments(stroke: InkStroke, candidate: Point, radius: number, makeId: () => string): InkStroke[] {
   if (stroke.tool !== 'pen' && stroke.tool !== 'pencil' && stroke.tool !== 'highlighter') return [stroke];
+  if (strokeNativeInk(stroke)) return eraseNativeStrokeSweep(stroke, candidate, candidate, radius, false);
   if (!strokeHitTest(stroke, candidate, radius)) return [stroke];
   const [a, b, c, d] = stroke.transform ?? [1, 0, 0, 1];
   const widthScale = Math.max(Math.hypot(a, b), Math.hypot(c, d));
@@ -647,6 +694,15 @@ export function elementIntersectsPolygon(element: NoteElement, polygon: readonly
   }
   if (element.kind === "stroke") {
     const center = transformCenter(element);
+    if (strokeNativeInk(element)) {
+      for (const contour of fountainPolygons(element)) {
+        const vertices = contour.map(point => transformPoint(point, element, center));
+        if (vertices.some(point => pointInPolygon(point, polygon)) || polygon.some(point => pointInPolygon(point, vertices))) return true;
+        for (let i = 0; i < vertices.length; i++)
+          if (polygon.some((point, j) => segmentsIntersect(vertices[i], vertices[(i + 1) % vertices.length], point, polygon[(j + 1) % polygon.length]))) return true;
+      }
+      return false;
+    }
     if (element.points.some(point => pointInPolygon(transformPoint(point, element, center), polygon))) return true;
   }
   const edges = corners.map((corner, index) => [corner, corners[(index + 1) % corners.length]] as const);

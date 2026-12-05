@@ -85,7 +85,8 @@ export function convertedElements(page: NotePage, lines: InkLine[], texts: strin
   lines.forEach((line, index) => {
     const first = page.elements.find(element => line.strokes.includes(element as InkStroke))!;
     const w = Math.max(24, Math.min(page.width - line.bounds.x, line.bounds.w + fontSize * 2));
-    const text: NoteText = { id: newId(), kind: 'text', text: recognized[index]!, x: line.bounds.x, y: line.bounds.y, w,
+    const owners = new Set(line.strokes.map(stroke => stroke.stickyNoteId ?? null));
+    const text: NoteText = { ...(owners.size === 1 && line.strokes[0].stickyNoteId !== undefined ? { stickyNoteId: line.strokes[0].stickyNoteId, attachmentUpdatedAt: Math.max(...line.strokes.map(stroke => stroke.attachmentUpdatedAt ?? 0)) } : {}), id: newId(), kind: 'text', text: recognized[index]!, x: line.bounds.x, y: line.bounds.y, w,
       h: fontSize * 1.35, fontSize, fontFamily, color: line.strokes[0].color, alignment: 'left', lineSpacing: 1.35,
       handwritingTool: line.strokes[0].tool === 'pencil' ? 'pencil' : 'pen',
       sourceInk: line.strokes.map(stroke => ({ ...stroke, points: stroke.points.map(point => ({ ...point })) })) };

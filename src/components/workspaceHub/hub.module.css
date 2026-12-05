@@ -1,0 +1,188 @@
+/* Workspace hub: four environment cards. Motion is transform and opacity only
+   (compositor-friendly, 60 fps on iPad); everything stills under reduced motion. */
+
+.wrap { container-type: inline-size; }
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+@container (min-width: 560px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+}
+
+/* ---------- card ---------- */
+.card {
+  position: relative;
+  display: grid;
+  border-radius: var(--radius-card);
+  min-width: 0;
+  animation: hub-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+/* Front face and the options share one grid cell, so the card is always as tall
+   as the taller of the two and opening never shifts the page. */
+.card > * { grid-area: 1 / 1; min-width: 0; }
+
+@keyframes hub-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+.trigger {
+  display: flex;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.triggerFace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  transition: transform 0.18s ease;
+}
+.trigger:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.card[data-open] .trigger { pointer-events: none; }
+.card:not([data-open]) .trigger:active .triggerFace { transform: scale(0.985); }
+
+.scene {
+  height: 150px;
+  border-radius: calc(var(--radius-card) - 8px);
+  background: var(--color-primary-soft);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: opacity 0.32s ease, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.art { width: 100%; height: 100%; max-width: 300px; }
+
+.text { display: grid; gap: 6px; transition: opacity 0.22s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.titleRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.title { font-size: 22px; line-height: 1.3; margin: 0; color: var(--color-ink); }
+.desc { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--color-muted); }
+.hint { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 13px; font-weight: 500; color: var(--color-primary-dark); }
+:global(html[data-theme="midnight"]) .hint { color: var(--color-primary); }
+
+/* ---------- opened card ---------- */
+.card[data-soon]:not([data-open]) .scene { opacity: 0.55; }
+.card[data-soon] .hint { color: var(--color-muted); }
+.card[data-open] .scene { opacity: 0.1; transform: scale(0.94); }
+.card[data-open] .text { opacity: 0; transform: translateY(-8px); }
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(10px);
+  transition: opacity 0.2s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.36s;
+}
+.card[data-open] .options {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition: opacity 0.26s ease 0.06s, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.04s, visibility 0s;
+}
+
+.optionsHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+.optionsTitle { font-size: 17px; font-weight: 700; color: var(--color-ink); min-width: 0; overflow-wrap: anywhere; }
+.close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.close:focus-visible, .option:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.optionList { display: grid; gap: 10px; margin-top: auto; }
+.option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 12px 16px;
+  border-radius: calc(var(--radius-card) - 8px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-decoration: none;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background-color 0.18s ease;
+}
+.card[data-open] .option {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.3s ease calc(0.1s + var(--o, 0) * 0.07s), transform 0.46s cubic-bezier(0.22, 1, 0.36, 1) calc(0.08s + var(--o, 0) * 0.07s), border-color 0.18s ease, background-color 0.18s ease;
+}
+.option:hover { border-color: color-mix(in srgb, var(--color-primary) 45%, transparent); background: var(--color-primary-soft); }
+.option[aria-disabled="true"] { cursor: default; color: var(--color-muted); }
+.option[aria-disabled="true"]:hover { border-color: var(--color-border); background: var(--color-surface); }
+.optionIcon { flex: none; display: inline-flex; color: var(--color-primary); }
+.option[aria-disabled="true"] .optionIcon { color: var(--color-muted); }
+.optionText { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.optionText strong { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.optionText small { font-size: 13px; line-height: 1.5; color: var(--color-muted); overflow-wrap: anywhere; }
+.chev { flex: none; color: var(--color-muted); }
+
+/* ---------- scene colours (follow the theme) ---------- */
+.fillPaper { fill: var(--color-surface); }
+.fillInk { fill: var(--color-ink); }
+.fillInkSoft { fill: color-mix(in srgb, var(--color-ink) 38%, var(--color-surface)); }
+.fillPrimary { fill: var(--color-primary); }
+.fillPrimarySoftStrong { fill: color-mix(in srgb, var(--color-primary) 45%, var(--color-surface)); }
+.fillSoft { fill: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface)); }
+.fillBrass { fill: var(--color-brass); }
+.strokeInk, .strokeMuted, .strokeBrass, .strokePaper { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.strokeInk { stroke: var(--color-ink); stroke-width: 2.4; }
+.strokeMuted { stroke: color-mix(in srgb, var(--color-ink) 30%, transparent); stroke-width: 2.4; }
+.strokeBrass { stroke: var(--color-brass); }
+.strokePaper { stroke: var(--color-surface); stroke-width: 3; }
+
+/* ---------- scene micro-motion on point / focus ---------- */
+.art [data-part] { transform-box: fill-box; transform-origin: center; transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.art [data-part="hand"] { transform-origin: bottom center; transition-duration: 0.9s; }
+.art [data-part="leaf"] { transform-origin: bottom left; }
+.art [data-part="seat"] { transition-delay: calc(var(--i) * 60ms); }
+
+@media (hover: hover) {
+  .card:not([data-open]):hover { box-shadow: var(--shadow-card-hover); }
+  .card:not([data-open]):hover [data-part="hand"], .card:focus-within [data-part="hand"] { transform: rotate(120deg); }
+  .card:not([data-open]):hover [data-part="book"] { transform: translateY(-3px) rotate(-2deg); }
+  .card:not([data-open]):hover [data-part="leaf"] { transform: rotate(-8deg); }
+  .card:not([data-open]):hover [data-part="back"] { transform: rotate(-5deg) translateX(-4px); }
+  .card:not([data-open]):hover [data-part="front"] { transform: translateY(-4px); }
+  .card:not([data-open]):hover [data-part="day"] { transform: scale(1.18); }
+  .card:hover [data-part="seat"] { transform: translateY(-4px); }
+  .card:hover [data-part="board"] { transform: translateY(-2px); }
+  .card:hover [data-part="plus"] { transform: rotate(90deg) scale(1.08); }
+  .card:hover [data-part="left"] { transform: translateX(-4px); }
+  .card:hover [data-part="right"] { transform: translateX(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { animation: none; }
+  .triggerFace, .scene, .text, .options, .option, .card[data-open] .options, .card[data-open] .option, .art [data-part] { transition: none !important; }
+  .art [data-part] { transform: none !important; }
+}

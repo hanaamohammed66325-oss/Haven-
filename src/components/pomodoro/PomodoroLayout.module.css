@@ -1,13 +1,23 @@
-.page { container: pomodoro-page / inline-size; min-width:0; }
+.page { container: pomodoro-page / size; min-width:0; }
 .hud { min-width:0; }
 .actions { min-width:0; flex-shrink:0; }
 /* Fit the actual pane, including a narrow split workspace on a wide screen. */
 @container pomodoro-page (max-width:639px) {
   .page .hud { gap:2px; padding-inline:8px; flex-wrap:nowrap; }
   .page .hud .actions, .page .hud .actions > div { gap:2px; }
-  .page .hud button { width:40px; height:44px; flex-shrink:0; padding-inline:0; }
+  .page .hud button { width:40px; height:44px; flex-shrink:0; padding-inline:0; justify-content:center; }
   .page .hud button > svg { flex-shrink:0; }
   .hud :global(button > .sm\:hidden) { display:block; }
   .hud :global(button > .sm\:inline), .hud :global(button > .md\:inline),
   .hud :global(button > .sm\:grid), .hud :global(button > .sm\:block) { display:none; }
+}
+/* A short pane (a stacked split): the start button and the session settings share
+   one row, so the lake keeps its depth above them (Hanaa, 2026-11-12). */
+@container pomodoro-page (max-height:560px) {
+  .bottom { flex-direction:row; flex-wrap:wrap; justify-content:center; align-items:center; column-gap:10px; row-gap:8px; }
+}
+/* …and when even one row is too narrow for both, the settings chip keeps its icon. */
+@container pomodoro-page (max-height:560px) and (max-width:440px) {
+  .bottom :global([data-settings-chip]) { width:44px; height:44px; padding:0; justify-content:center; }
+  .bottom :global([data-settings-chip-text]) { display:none; }
 }

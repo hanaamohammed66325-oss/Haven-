@@ -4,7 +4,7 @@ import type { InkStroke, NoteElement, Notebook } from '@/lib/notes/types';
 import { convertedElements, handwritingCrops, handwritingLines, isWritingInk, DEFAULT_HANDWRITING, type HandwritingSettings } from '@/lib/notes/handwriting';
 import { loadNoteFont } from '@/lib/notes/fonts';
 import { prepareHandwriting, recognizeHandwriting, type RecognitionStatus } from '@/lib/notes/handwritingClient';
-import { readNotesPreferences, saveNotesPreferences } from '@/lib/notes/notesPreferences';
+import { readNotesPreferences, saveNotesPreferences, listenNotesPreferences } from '@/lib/notes/notesPreferences';
 
 export function useHandwriting({ scope, notebookId, pageId, active, getNotebook, changePage }: {
   scope: string; notebookId: string; pageId: string; active: boolean;
@@ -20,8 +20,10 @@ export function useHandwriting({ scope, notebookId, pageId, active, getNotebook,
   const cancel = useCallback(() => { generation.current++; clearTimeout(timer.current); pending.current = null; writing.current = false; if (mounted.current) setStatus('idle'); }, []);
   useEffect(() => {
     mounted.current = true; cancel();
-    setSettings(readNotesPreferences(scope).handwriting ?? DEFAULT_HANDWRITING);
-    return () => { cancel(); mounted.current = false; };
+    const refresh = () => setSettings(readNotesPreferences(scope).handwriting ?? DEFAULT_HANDWRITING);
+    refresh();
+    const stop = listenNotesPreferences(scope, refresh);
+    return () => { stop(); cancel(); mounted.current = false; };
   }, [scope, notebookId, cancel]);
   useEffect(() => { cancel(); }, [pageId, active, cancel]);
   useEffect(() => {

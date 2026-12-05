@@ -1,7 +1,7 @@
 "use client";
 import { InteractionButton } from "@/components/motion/Interaction";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Trash2, Target, Pencil, Sparkles } from "@/components/motion/icons";
 import { Card } from "./Card";
 import { GradeBadge } from "./GradeBadge";
@@ -24,8 +24,14 @@ import {
 import { creditHoursLabel, isolate } from "@/lib/format";
 import { courseCutoffs, courseScheme } from "@/lib/curves";
 import type { Course, GradeComponent } from "@/types";
+import type { CourseReviewField } from "./GpaMismatchReview";
 
-export function CoursePanel({ course, onDeleteCourse }: { course: Course; onDeleteCourse?: (id: string) => void }) {
+export function CoursePanel({ course, onDeleteCourse, reviewField, onReviewClose }: {
+  course: Course;
+  onDeleteCourse?: (id: string) => void;
+  reviewField?: CourseReviewField;
+  onReviewClose?: () => void;
+}) {
   const { t, lang } = useT();
   const { attendanceEnabled, addComponent, updateComponent, deleteComponent, softDeleteComponent, restoreComponent, deleteCourse, updateCourse, setCourseRepeat, setCourseGpaExcluded } = useStore();
   const baseScheme = useScheme();
@@ -37,6 +43,25 @@ export function CoursePanel({ course, onDeleteCourse }: { course: Course; onDele
   const [editing, setEditing] = useState(false);
   const [editingItem, setEditingItem] = useState<GradeComponent | null>(null);
   const [autoFilling, setAutoFilling] = useState(false);
+  useEffect(() => { if (reviewField) setEditing(true); }, [reviewField]);
+  useEffect(() => {
+    if (!editing || !reviewField) return;
+    const focusField = () => {
+      const credits = document.querySelector<HTMLInputElement>('[role="dialog"] [data-tour="course-credits"]');
+      const dialog = credits?.closest('[role="dialog"]');
+      if (!dialog) return false;
+      const label = reviewField === "notCounted" ? t("pt_exclude") : t("rep_toggle");
+      const target = reviewField === "courseHours" ? credits : Array.from(dialog.querySelectorAll("label"))
+        .find((item) => item.textContent?.trim() === label)?.querySelector<HTMLInputElement>("input");
+      if (!target) return false;
+      target.focus();
+      return true;
+    };
+    if (focusField()) return;
+    const observer = new MutationObserver(() => { if (focusField()) observer.disconnect(); });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [editing, reviewField, t]);
 
   const pct = courseCurrentPct(course);
   const used = weightsTotal(course);
@@ -206,6 +231,7 @@ export function CoursePanel({ course, onDeleteCourse }: { course: Course; onDele
         {/* Final advice */}
         {advice && (
           <div
+            data-tour="course-final"
             className="mt-6 rounded-xl p-6 flex gap-3"
             style={{ background: "var(--color-primary-soft)" }}
           >
@@ -275,7 +301,7 @@ export function CoursePanel({ course, onDeleteCourse }: { course: Course; onDele
 
       <AddCourseModal
         open={editing}
-        onClose={() => setEditing(false)}
+        onClose={() => { setEditing(false); if (reviewField) onReviewClose?.(); }}
         onSubmit={({ repeat, gpaExcluded, ...data }) => {
           updateCourse(course.id, data);
           setCourseRepeat(course.id, repeat);

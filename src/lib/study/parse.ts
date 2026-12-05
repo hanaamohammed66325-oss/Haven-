@@ -161,6 +161,7 @@ export function parseState(v: unknown): StudyState | null {
       name,
       version: g.version,
       epoch: g.epoch,
+      ...(g.transport === "cloudflare" ? { transport: "cloudflare" as const } : {}),
       isOwner: g.is_owner === true,
       cap: isInt(g.cap) ? g.cap : 10,
     },

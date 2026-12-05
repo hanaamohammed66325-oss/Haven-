@@ -15,7 +15,7 @@ import { MotionModal } from "@/components/motion/MotionModal";
 import { EASE_COLOURS, LiveDot, MotionRoot, Press } from "@/components/motion/Press";
 import { EXIT, GLIDE, POP } from "@/components/motion/springs";
 import { STUDY_LIMITS } from "@/lib/study/rules";
-import { createStudyGroup, myStudyGroups, restoreStudyGroup } from "@/lib/study/client";
+import { createStudyGroup, myStudyGroups, respondToStudyFriendInvite, restoreStudyGroup, studyFriendInvites, type StudyFriendInvite } from "@/lib/study/client";
 import { StudyError, type MyStudyGroups, type StudyAppearance } from "@/lib/study/types";
 import { AppearanceFields, NAME_MAX, appearanceValid, field, fieldStyle } from "./AppearanceFields";
 import { useStudyNotice } from "./useStudyNotice";
@@ -45,6 +45,9 @@ function AccountGroups({ onSelect }: { onSelect?: (id: string) => void }) {
   const router = useRouter();
   const { profileName, haviName } = useStore();
   const [groups, setGroups] = useState<MyStudyGroups | null>(null);
+  const [invites, setInvites] = useState<StudyFriendInvite[]>([]);
+  const [responding, setResponding] = useState<string | null>(null);
+  const [responseError, setResponseError] = useState(false);
   const [failed, setFailed] = useStudyNotice<"network" | "generic" | "limit" | null>(null, value => value === "network");
   const [restoring, setRestoring] = useState<string | null>(null);
   const request = useRef(0);
@@ -69,6 +72,10 @@ function AccountGroups({ onSelect }: { onSelect?: (id: string) => void }) {
       if (mine !== request.current) return;
       setGroups(next);
       setFailed(null);
+      if (!next.available) { setInvites([]); return; }
+      studyFriendInvites().then(list => {
+        if (mine === request.current) setInvites(list);
+      }, () => { /* Group lists and link invitations remain available. */ });
     } catch {
       if (mine === request.current) setFailed("network");
     }
@@ -89,6 +96,27 @@ function AccountGroups({ onSelect }: { onSelect?: (id: string) => void }) {
     finally { restoreBusy.current = false; setRestoring(null); }
   };
 
+  const initialAppearance = { displayName: profileName === "Student" ? "" : profileName, haviName: haviName || "Havi", haviColor: "#a8d98a", flowerColor: "#edb7c8" };
+
+  async function respond(groupId: string, accept: boolean) {
+    if (responding) return;
+    setResponding(groupId);
+    setResponseError(false);
+    try {
+      await respondToStudyFriendInvite(groupId, accept ? initialAppearance : undefined);
+      setInvites(list => list.filter(invite => invite.groupId !== groupId));
+      void load();
+      if (accept) {
+        if (onSelect) onSelect(groupId);
+        else router.push(groupHref(groupId));
+      }
+    } catch {
+      setResponseError(true);
+    } finally {
+      setResponding(null);
+    }
+  }
+
   const muted = { color: "var(--color-muted)" };
   const full = !!groups && groups.groups.length >= STUDY_LIMITS.maxGroups;
 
@@ -103,17 +131,34 @@ function AccountGroups({ onSelect }: { onSelect?: (id: string) => void }) {
         {/* Always shown (also while the list loads or after a failed load), so joining with a link is never out of reach. */}
         {groups?.available !== false && (
           <div className="flex flex-wrap gap-2">
-          <Press lift="soft" className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium"
+          <Press data-tour="study-join" lift="soft" className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium"
             style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }} onClick={() => setJoining(true)}>
             <Link2 size={16} />{t("study_joinByLink")}
           </Press>
-          <Press lift="none" className="group haven-btn inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-60"
+          <Press data-tour="study-new" lift="none" className="group haven-btn inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-60"
             disabled={!groups || full} onClick={() => setCreating(true)}>
             <Plus size={16} className="transition-[rotate] duration-300 group-hover:rotate-90" />{t("study_newGroup")}
           </Press>
           </div>
         )}
       </header>
+      {invites.length > 0 && <section className="haven-card grid min-w-0 gap-2 rounded-2xl p-4" aria-label={t("friendInvite_received")}>
+        <h2 className="text-sm font-semibold">{t("friendInvite_received")}</h2>
+        <ul className="grid gap-1">{invites.map(invite => <li key={invite.groupId}
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b py-2" style={{ borderColor: "var(--color-border)" }}>
+          <div className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
+            <strong className="text-sm">{invite.groupName}</strong>
+            <span className="text-xs" style={muted}>{t("friendInvite_from")} <bdi>@{invite.from}</bdi></span>
+          </div>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Press lift="none" disabled={responding !== null} className="haven-btn min-h-11 rounded-xl px-3 text-xs font-medium"
+              onClick={() => void respond(invite.groupId, true)}>{t("social_accept")}</Press>
+            <Press lift="none" disabled={responding !== null} className="min-h-11 rounded-xl border px-3 text-xs font-medium"
+              style={{ borderColor: "var(--color-border)" }} onClick={() => void respond(invite.groupId, false)}>{t("social_decline")}</Press>
+          </div>
+        </li>)}</ul>
+        {responseError && <p role="status" className="text-xs" style={muted}>{t("friendInvite_responseError")}</p>}
+      </section>}
 
       {failed && <p className="text-sm" role="alert">{failed === "limit" ? t("study_groupLimit", { n: STUDY_LIMITS.maxGroups }) : t(failed === "generic" ? "study_errGeneric" : "study_errNetwork")} <Press lift="none" className="underline" onClick={() => void load()}>{t("study_retry")}</Press></p>}
       {groups && !groups.available && <p className="haven-card rounded-2xl p-5 text-sm">{t("study_notAvailable")}</p>}
@@ -172,7 +217,7 @@ function AccountGroups({ onSelect }: { onSelect?: (id: string) => void }) {
       )}
 
       <CreateGroup open={creating} onClose={() => setCreating(false)}
-        initial={{ displayName: profileName === "Student" ? "" : profileName, haviName: haviName || "Havi", haviColor: "#a8d98a", flowerColor: "#edb7c8" }}
+        initial={initialAppearance}
         onLimit={() => { setFailed("limit"); void load(); }}
         onCreated={(id) => { markNewGroup(id); setCreating(false); void load(); if (onSelect) onSelect(id); else router.push(groupHref(id)); }} />
       <MotionModal open={choosing} onClose={closeChoice} title={t("study_title")} variant="sheet">
@@ -278,14 +323,14 @@ function CreateGroup({ open, onClose, initial, onCreated, onLimit }: {
     <MotionModal open={open} onClose={onClose} title={t("study_newGroup")} variant="sheet"
       footer={
         <div className="flex justify-end gap-2">
-          <Press lift="soft" onClick={onClose} className="rounded-xl border px-4 py-2 text-sm font-medium" style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}>{t("cancel")}</Press>
-          <Press lift="none" type="submit" form="study-create" disabled={!ok || busy} className="haven-btn rounded-xl px-5 py-2 text-sm font-medium disabled:opacity-60">{t("study_create")}</Press>
+          <Press data-tour="study-create-cancel" lift="soft" onClick={onClose} className="rounded-xl border px-4 py-2 text-sm font-medium" style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}>{t("cancel")}</Press>
+          <Press data-tour="study-create-save" lift="none" type="submit" form="study-create" disabled={!ok || busy} className="haven-btn rounded-xl px-5 py-2 text-sm font-medium disabled:opacity-60">{t("study_create")}</Press>
         </div>
       }>
       <form id="study-create" onSubmit={submit} className="flex flex-col gap-5">
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium" style={{ color: "var(--color-muted)" }}>{t("study_groupName")}</span>
-          <input className={field} style={fieldStyle} value={name} maxLength={NAME_MAX} placeholder={t("study_groupNameHint")}
+          <input data-tour="study-create-name" className={field} style={fieldStyle} value={name} maxLength={NAME_MAX} placeholder={t("study_groupNameHint")}
             onChange={(e) => setName(e.target.value)} />
         </label>
         <AppearanceFields value={appearance} onChange={setLook} />

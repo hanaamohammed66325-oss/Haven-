@@ -1,0 +1,14 @@
+.board{display:grid;gap:16px;min-width:0}
+.add,.column,.task{display:grid;align-content:start;gap:8px;min-width:0;border:1px solid var(--color-border);border-radius:14px;padding:12px;background:var(--color-surface)}
+.add label{font-size:13px;font-weight:600}
+.fields,.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.fields input,.rename input{min-height:44px;min-width:0;padding:6px 10px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface)}
+.fields input{flex:1 1 180px}
+.fields button,.actions button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:5px;padding:5px 10px;border:1px solid var(--color-border);border-radius:8px;max-width:100%;font-size:12px}
+.fields button{background:var(--color-primary-soft);color:var(--color-primary)}
+.actions button:disabled,.fields button:disabled{opacity:.58}
+.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.column ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.task{background:var(--color-surface-alt)}
+.task p{min-width:0;overflow-wrap:anywhere}
+.rename{display:grid;gap:6px}

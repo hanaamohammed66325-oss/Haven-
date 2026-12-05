@@ -213,7 +213,7 @@ export function AddCourseModal({ open, onClose, onSubmit, initial }: AddCourseMo
               : t("courseLimitHintUnknown")}
           </span>
         </div>}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5" data-tour="course-options">
           <label className="flex items-center gap-2.5 text-sm cursor-pointer" style={{ color: "var(--color-ink)" }}>
             <input
               type="checkbox"
@@ -254,7 +254,7 @@ export function AddCourseModal({ open, onClose, onSubmit, initial }: AddCourseMo
           <span className="text-xs" style={{ color: "var(--color-danger)" }}>{error}</span>
         )}
         <div className="flex justify-end gap-3 pt-1">
-          <InteractionButton type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-medium border" style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}>
+          <InteractionButton type="button" data-tour="course-cancel" onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-medium border" style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}>
             {t("cancel")}
           </InteractionButton>
           <InteractionButton type="submit" data-tour="course-save" disabled={saving} className="haven-btn px-5 py-2 rounded-xl text-sm font-medium disabled:opacity-60">
@@ -346,7 +346,7 @@ function RepeatFields({
   const policyLabel = policy === "other" ? note : policies.find((p) => p.id === policy)?.label ?? "";
   return (
     <div className="flex flex-col gap-3">
-      <label className="flex items-center gap-2.5 text-sm cursor-pointer" style={{ color: "var(--color-ink)" }}>
+      <label data-tour="course-repeat" className="flex items-center gap-2.5 text-sm cursor-pointer" style={{ color: "var(--color-ink)" }}>
         <input
           type="checkbox"
           className="h-4 w-4 accent-[var(--color-primary)]"

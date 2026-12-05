@@ -126,6 +126,7 @@ export function CollapseBody({ open, children }: { open: boolean; children: Reac
       aria-hidden={!open}
       style={{
         display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)",
       }}
     >
       <div style={{ overflow: open && settled ? "visible" : "hidden", minHeight: 0 }}>{children}</div>

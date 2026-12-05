@@ -32,7 +32,11 @@ export function ReferralSourceForm({ program, onSaved, onSkip, autoFocus = false
   const accountRef = useRef(program.accountId);
   accountRef.current = program.accountId;
   const profile = program.profile;
-  useEffect(() => { setSource(""); setCode(pendingReferralInvite() || ""); setError(null); setSaved(false); }, [program.accountId]);
+  useEffect(() => {
+    // A code from an invite link already says a friend sent them.
+    const invited = pendingReferralInvite();
+    setSource(invited ? "friend" : ""); setCode(invited || ""); setError(null); setSaved(false);
+  }, [program.accountId]);
   useEffect(() => { if (profile?.source) setSource(profile.source); if (profile?.claimedCode) { setCode(""); clearReferralInvite(); } }, [program.accountId, profile?.source, profile?.claimedCode]);
   const busy = program.busy || program.phase === "loading";
   const bound = !!profile?.claimedCode;

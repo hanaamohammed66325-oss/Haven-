@@ -1,10 +1,20 @@
 import type { NotePage, Notebook, PaperStyle } from './types';
+import { paintStudyHighlight } from './highlights';
 import { newId } from './types';
 import { loadAsset, saveAsset } from './storage';
-import { drawElements } from './ink';
+import { drawElements, selectionBounds, type Point } from './ink';
+import { selectionRegionBounds } from './selection';
 import { ensureNoteFonts } from './fonts';
+import { noteContentFrame } from './pageActions';
+import { noteRenderScheduler } from './renderScheduler';
 
 export const MAX_IMPORT_BYTES = 60 * 1024 * 1024;
+/** Images Notes accepts, the largest it decodes, and the longest side it keeps. */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+export const MAX_IMAGE_PIXELS = 48_000_000, MAX_IMAGE_SIDE = 3000;
+/** The canvas as a PNG blob; rejects with the given error code when the browser cannot encode it. */
+export const canvasPng = (canvas: HTMLCanvasElement, error: string) =>
+  new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error(error)), 'image/png'));
 export const MAX_PDF_PAGES = 400;
 export async function openPdf(blob: Blob) {
   // Load PDF.js as its native browser module. Rebundling its legacy runtime
@@ -42,6 +52,15 @@ function trimPdfAssetCache() {
   }
 }
 
+/** Drops a cached PDF.js document so the next render reopens it from storage
+ * (recovers a page after a failed render on memory-limited devices). */
+export function forgetPdfAsset(scope: string, assetId: string) {
+  const key = pdfAssetKey(scope, assetId), entry = pdfAssetCache.get(key);
+  if (!entry) return;
+  pdfAssetCache.delete(key);
+  if (entry.leases === 0) destroyPdfAsset(entry);
+}
+
 /** Keeps a PDF.js document alive until the caller releases its render lease. */
 export async function acquirePdfAsset(scope: string, assetId: string): Promise<{ pdf: PdfDocument; release: () => void }> {
   const key = pdfAssetKey(scope, assetId);
@@ -69,6 +88,8 @@ export async function acquirePdfAsset(scope: string, assetId: string): Promise<{
       if (released) return;
       released = true;
       entry!.leases -= 1; touchPdfAsset(entry!); trimPdfAssetCache();
+      // A document dropped by forgetPdfAsset closes once its last render ends.
+      if (entry!.leases === 0 && pdfAssetCache.get(key) !== entry) destroyPdfAsset(entry!);
     } };
   } catch (error) {
     entry.leases -= 1; touchPdfAsset(entry); trimPdfAssetCache();
@@ -98,27 +119,35 @@ export async function importPdf(scope: string, file: File): Promise<NotePage[]> 
 }
 
 export async function imageFromBlob(blob: Blob): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    return img;
-  } finally { URL.revokeObjectURL(url); }
+  // The vector renderer creates a second SVG image resource from img.src.
+  // Revoking a blob URL after the first decode leaves that resource blank.
+  // A self-contained source also survives SVG serialization/export, and its
+  // lifetime follows the image rather than an unbounded object-URL registry.
+  const source = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('invalidImage'));
+    reader.onerror = () => reject(reader.error ?? new Error('invalidImage'));
+    reader.onabort = () => reject(new Error('invalidImage'));
+    reader.readAsDataURL(blob);
+  });
+  const img = new Image();
+  img.src = source;
+  await img.decode();
+  return img;
 }
 
 export async function importImage(scope: string, file: File) {
   if (file.size > MAX_IMPORT_BYTES) throw new Error('fileTooLarge');
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('invalidImage');
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error('invalidImage');
   const image = await imageFromBlob(file);
-  if (image.naturalWidth * image.naturalHeight > 48000000) throw new Error('fileTooLarge');
+  if (image.naturalWidth * image.naturalHeight > MAX_IMAGE_PIXELS) throw new Error('fileTooLarge');
   // Normalize orientation and bound decoded memory before retaining the asset.
-  const scale = Math.min(1, 3000 / Math.max(image.naturalWidth, image.naturalHeight));
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
   canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('invalidImage')), 'image/png'));
+  const blob = await canvasPng(canvas, 'invalidImage');
   return { assetId: await saveAsset(scope, blob), width: canvas.width, height: canvas.height };
 }
 
@@ -162,8 +191,8 @@ export async function pageImages(scope: string, page: NotePage): Promise<Record<
   return images;
 }
 
-export async function renderPage(scope: string, page: NotePage, targetScale = 2): Promise<HTMLCanvasElement> {
-  const scale = Math.min(targetScale, Math.sqrt(12000000 / (page.width * page.height)));
+export async function renderPage(scope: string, page: NotePage, targetScale = 2, options?: { cooperative?: boolean; current: () => boolean }): Promise<HTMLCanvasElement> {
+  const scale = Math.min(targetScale, Math.sqrt(12000000 / (page.width * page.height)), 8192 / Math.max(page.width, page.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(page.width * scale); canvas.height = Math.ceil(page.height * scale);
   const ctx = canvas.getContext('2d')!;
@@ -174,45 +203,136 @@ export async function renderPage(scope: string, page: NotePage, targetScale = 2)
     try {
       pdfPage = await lease.pdf.getPage(page.background.pageIndex + 1);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      await pdfPage.render({ canvas, canvasContext: ctx, viewport: pdfPage.getViewport({ scale, rotation: (pdfPage.rotate + (page.rotation ?? 0)) % 360 }) }).promise;
+      const frame = noteContentFrame(page);
+      const render = pdfPage.render({ canvas, canvasContext: ctx, background: page.paperColor, transform: [1, 0, 0, 1, frame.x * scale, frame.y * scale], viewport: pdfPage.getViewport({ scale, rotation: (pdfPage.rotate + (page.rotation ?? 0)) % 360 }) });
+      let cancelContinuation: (() => void) | undefined;
+      if (options?.cooperative) render.onContinue = (continuation: () => void) => {
+        cancelContinuation?.();
+        cancelContinuation = noteRenderScheduler.continuation(() => { if (options.current()) continuation(); else render.cancel(); }, () => true);
+      };
+      try { await render.promise; } finally { cancelContinuation?.(); }
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
     } finally { pdfPage?.cleanup(); lease.release(); }
   }
   await ensureNoteFonts(scope, page.elements);
   drawElements(ctx, page.elements, await pageImages(scope, page));
+  for (const highlight of page.highlights ?? []) {
+    if (highlight.deletedAt) continue;
+    paintStudyHighlight(ctx, highlight);
+  }
   return canvas;
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = filename;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+export async function downloadBlob(blob: Blob, filename: string) {
+  const { saveExport } = await import('../native/files');
+  await saveExport(blob, filename);
 }
 export function safeFilename(title: string) { return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 120) || 'Haven Notes'; }
 
-export async function exportPdf(scope: string, notebook: Notebook, progress: (n: number) => void) {
+async function notebookPdf(scope: string, notebook: Notebook, progress: (n: number) => void): Promise<Uint8Array> {
   const { PDFDocument } = await import('pdf-lib');
   const output = await PDFDocument.create();
   output.setTitle(notebook.title); output.setCreator('Haven Notes');
   for (let i = 0; i < notebook.pages.length; i++) {
     const page = notebook.pages[i];
     const canvas = await renderPage(scope, page);
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('exportFailed')), 'image/png'));
+    const blob = await canvasPng(canvas, 'exportFailed');
     const img = await output.embedPng(await blob.arrayBuffer());
     const pdfPage = output.addPage([page.width * .75, page.height * .75]);
     pdfPage.drawImage(img, { x: 0, y: 0, width: pdfPage.getWidth(), height: pdfPage.getHeight() });
     canvas.width = 0; canvas.height = 0;
     progress(Math.round((i + 1) / notebook.pages.length * 100));
   }
-  const bytes = await output.save();
-  downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${safeFilename(notebook.title)}.pdf`);
+  return output.save();
+}
+
+export async function exportPdf(scope: string, notebook: Notebook, progress: (n: number) => void) {
+  const bytes = await notebookPdf(scope, notebook, progress);
+  await downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${safeFilename(notebook.title)}.pdf`);
+}
+
+/** Several notebooks export as one archive: Safari on iPad restricts several downloads in a row. */
+export async function exportNotebooksZip(scope: string, entries: readonly { notebook: Notebook; path: string[] }[], progress: (n: number) => void, folders: readonly string[][] = []) {
+  const { storedZip, ZIP_LIMIT_BYTES } = await import('./zipStore');
+  const files: { name: string; data: Uint8Array }[] = [], used = new Set<string>();
+  let total = 0;
+  // A folder is an entry of its own, so an empty one exists in the archive too.
+  for (const folder of folders) {
+    const name = `${folder.map(safeFilename).join('/')}/`;
+    if (!used.has(name.toLocaleLowerCase())) { used.add(name.toLocaleLowerCase()); files.push({ name, data: new Uint8Array() }); }
+  }
+  for (const [index, entry] of entries.entries()) {
+    const data = await notebookPdf(scope, entry.notebook, percent => progress(Math.round((index + percent / 100) / entries.length * 100)));
+    const base = [...entry.path.map(safeFilename), safeFilename(entry.notebook.title)].join('/');
+    let name = `${base}.pdf`;
+    for (let copy = 2; used.has(name.toLocaleLowerCase()); copy++) name = `${base} (${copy}).pdf`;
+    used.add(name.toLocaleLowerCase());
+    files.push({ name, data });
+    total += data.length;
+    // Stop before holding more in memory than one archive can carry.
+    if (total > ZIP_LIMIT_BYTES) throw new Error('exportTooLarge');
+  }
+  await downloadBlob(storedZip(files), 'Haven Notes.zip');
 }
 
 export async function exportPagePng(scope: string, page: NotePage, title: string) {
   const canvas = await renderPage(scope, page);
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('exportFailed')), 'image/png'));
-  downloadBlob(blob, `${safeFilename(title)}.png`);
+  const blob = await canvasPng(canvas, 'exportFailed');
+  await downloadBlob(blob, `${safeFilename(title)}.png`);
+}
+
+/** A fresh transparent surface contains selected objects only, never the PDF,
+ * paper, selection border or any unselected annotation. */
+export async function selectionPng(scope: string, page: NotePage, ids: readonly string[], resolution = 2): Promise<Blob> {
+  const selected = new Set(ids), elements = page.elements.filter(element => selected.has(element.id));
+  await ensureNoteFonts(scope, elements);
+  const bounds = selectionBounds(elements, ids);
+  if (!bounds || !elements.length) throw new Error('emptySelection');
+  const padding = 2, width = bounds.w + padding * 2, height = bounds.h + padding * 2;
+  const scale = Math.min(Math.max(1, Math.min(4, resolution)), Math.sqrt(16_000_000 / (width * height)), 8192 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(width * scale)); canvas.height = Math.max(1, Math.ceil(height * scale));
+  try {
+    const context = canvas.getContext('2d'); if (!context) throw new Error('exportFailed');
+    context.setTransform(scale, 0, 0, scale, (padding - bounds.x) * scale, (padding - bounds.y) * scale);
+    drawElements(context, elements, await pageImages(scope, { ...page, background: undefined, elements }));
+    return await canvasPng(canvas, 'exportFailed');
+  } finally { canvas.width = 0; canvas.height = 0; }
+}
+
+/** Capture the page below a selected region, including PDF and annotations.
+ * The output backing store is the crop, never a full high-resolution page. */
+export async function regionPng(scope: string, page: NotePage, points: readonly Point[], resolution = 2): Promise<Blob> {
+  const bounds = selectionRegionBounds(points,page);
+  if (!bounds) throw new Error('emptySelection');
+  const scale = Math.min(Math.max(1,Math.min(4,resolution)),Math.sqrt(16_000_000/(bounds.w*bounds.h)),8192/Math.max(bounds.w,bounds.h));
+  const canvas = document.createElement('canvas');
+  canvas.width=Math.max(1,Math.ceil(bounds.w*scale));canvas.height=Math.max(1,Math.ceil(bounds.h*scale));
+  try {
+    const ctx=canvas.getContext('2d');if(!ctx)throw new Error('exportFailed');
+    const transform=()=>ctx.setTransform(scale,0,0,scale,-bounds.x*scale,-bounds.y*scale);
+    transform();drawPagePaper(ctx,page);
+    if(page.background) {
+      const lease=await acquirePdfAsset(scope,page.background.assetId);
+      let pdfPage: Awaited<ReturnType<typeof lease.pdf.getPage>> | undefined;
+      try {
+        pdfPage=await lease.pdf.getPage(page.background.pageIndex+1);ctx.setTransform(1,0,0,1,0,0);
+        await pdfPage.render({canvas,canvasContext:ctx,viewport:pdfPage.getViewport({scale,rotation:(pdfPage.rotate+(page.rotation??0))%360}),background:page.paperColor,transform:[1,0,0,1,(noteContentFrame(page).x-bounds.x)*scale,(noteContentFrame(page).y-bounds.y)*scale]}).promise;
+      } finally {pdfPage?.cleanup();lease.release();}
+    }
+    await ensureNoteFonts(scope,page.elements);transform();drawElements(ctx,page.elements,await pageImages(scope,page));
+    return await canvasPng(canvas, 'exportFailed');
+  } finally {canvas.width=0;canvas.height=0;}
+}
+
+export async function copySelectionPng(scope: string, page: NotePage, ids: readonly string[], resolution = 2): Promise<boolean> {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
+  try {
+    // Pass the promise during the user's click; Safari requires the clipboard
+    // request to retain that activation while fonts/images are prepared.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': selectionPng(scope,page,ids,resolution) })]);
+    return true;
+  } catch { return false; }
 }
 
 export const PAPER_STYLES: PaperStyle[] = ['ruled', 'grid', 'dots', 'plain'];

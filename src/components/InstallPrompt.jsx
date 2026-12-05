@@ -20,6 +20,7 @@ import { InteractionButton } from "@/components/motion/Interaction";
  */
 
 import { useEffect, useState, useCallback } from "react";
+import { useTourState } from "@/lib/tour/state";
 
 const DISMISS_KEY = "haven_install_dismissed_at";
 const DISMISS_DAYS = 14;
@@ -51,6 +52,7 @@ export default function InstallPrompt({ variant = "floating" }) {
   const [installed, setInstalled] = useState(true); // assume yes until checked
   const [showSheet, setShowSheet] = useState(false);
   const [dismissed, setDismissed] = useState(true);
+  const tour = useTourState();
 
   useEffect(() => {
     setPlatform(detectPlatform());
@@ -103,7 +105,7 @@ export default function InstallPrompt({ variant = "floating" }) {
 
   // Already running as an app, or recently dismissed: show nothing
   if (installed) return null;
-  if (variant === "floating" && dismissed) return null;
+  if (variant === "floating" && (dismissed || tour.active)) return null; // the floating pill waits for the app tour
 
   const isApple = platform === "ipad" || platform === "iphone";
 

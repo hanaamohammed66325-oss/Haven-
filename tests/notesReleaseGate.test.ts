@@ -29,6 +29,7 @@ test('the direct public route renders Coming soon without initializing the libra
       'next/dynamic': () => 'EnabledNotesWorkspace',
       '@/components/ComingSoon': { ComingSoon: 'ComingSoon' },
       '@/lib/featureFlags': { NOTES_ENABLED: enabled },
+      '@/components/workspace/StudyWorkspace': { useStudyWorkspace: () => null },
       '@/i18n': { useT: () => ({ t: (key: string) => ({ nav_notes: 'Notes', comingSoon: 'Coming soon' })[key as 'nav_notes'] }), usePageTitle() {} },
       '@/components/notes/NotesWorkspace': { get NotesWorkspace() { loaded++; throw Error('public library initialization'); } },
     });
@@ -48,16 +49,19 @@ test('Notes overlay exclusions apply only to enabled Notes, never the public loc
   }
 });
 
-test('locked Notes navigation has no active link and shows Coming soon in expanded and collapsed sidebars', () => {
+test('locked Notes navigation has no link and shows no lock or Coming soon until pointed at or tapped', () => {
   const text = source('src/components/Sidebar.tsx'), ast = ts.createSourceFile('Sidebar.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const row = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'NavRow'); assert.ok(row);
   const component = compile(row.getText(ast) + '\nexports.NavRow = NavRow;', { 'react/jsx-runtime': { jsx, jsxs: jsx } }, {
-    useT: () => ({ t: (key: string) => key === 'comingSoon' ? 'Coming soon' : 'Notes' }), Lock: 'Lock', Tooltip: 'Tooltip', InteractionLink: 'Link',
+    useT: () => ({ t: (key: string) => key === 'nav_comingSoonNote' ? 'Coming soon' : 'Notes' }), Tooltip: 'Tooltip', InteractionLink: 'Link',
+    useState: (value: unknown) => [value, () => {}], useEffect: () => {}, useRef: (current: unknown) => ({ current }), createPortal: (node: unknown) => node,
   });
   for (const collapsed of [false, true]) {
     const result = component.NavRow({ item: { href: '/notes', labelKey: 'nav_notes', icon: 'Book', locked: true }, active: false, collapsed });
-    assert.equal(result.type, 'div'); assert.equal(result.props.href, undefined);
-    assert.ok(JSON.stringify(result).includes('Coming soon'));
+    assert.equal(result.type, 'button'); assert.equal(result.props.href, undefined);
+    assert.equal(typeof result.props.onClick, 'function');
+    assert.ok(!JSON.stringify(result.props.children).includes('Coming soon'), 'nothing shows at rest');
+    assert.ok(!JSON.stringify(result.props.children).includes('Lock'), 'no lock mark');
   }
 });
 

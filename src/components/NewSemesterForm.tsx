@@ -5,6 +5,7 @@ import { useStore } from "@/store";
 import { useT } from "@/i18n";
 import { DateField } from "./DateField";
 import { InteractionButton } from "./motion/Interaction";
+import { useOptionalPomodoroSession } from "./pomodoro/PomodoroSessionProvider";
 import { toISODate } from "@/lib/dates";
 import { canPinSemester, nextSemesterDates, semesterDatesProblem } from "@/lib/semesterProgress";
 
@@ -22,19 +23,21 @@ export function NewSemesterForm({ onBack, ignoreIds }: {
   ignoreIds?: ReadonlySet<string>;
 }) {
   const { t } = useT();
+  const session = useOptionalPomodoroSession();
   const { semester, semesterOptions, createSemester } = useStore();
   const current = semesterOptions.find((term) => term.isActive);
   const [name, setName] = useState("");
   const [dates, setDates] = useState(() => nextSemesterDates(current?.endDate ?? semester.endDate));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const sessionRunning = !!session && session.timer.phase !== "idle";
 
   const problem = useMemo(
     () => semesterDatesProblem(dates.startDate, dates.endDate,
       semesterOptions.filter((term) => !ignoreIds?.has(term.id))),
     [dates, semesterOptions, ignoreIds]
   );
-  const ready = !!name.trim() && !problem && !busy;
+  const ready = !!name.trim() && !problem && !sessionRunning && !busy;
   // A term that has not begun (or has ended) cannot be made current while another
   // one runs: every reminder follows the current term. It becomes current by its dates.
   const canSwitch = !!problem || canPinSemester(
@@ -58,7 +61,7 @@ export function NewSemesterForm({ onBack, ignoreIds }: {
   const message = problem
     ? t(problem.kind === "overlap" ? "semesterDatesOverlap" : problem.kind === "order" ? "semesterDatesOrder" : "semesterDatesRequired",
         problem.kind === "overlap" ? { name: problem.name } : undefined)
-    : failed ? t("semesterActionError") : "";
+    : sessionRunning ? t("semesterHistorySessionActive") : failed ? t("semesterActionError") : "";
 
   return (
     <div className="grid gap-3">

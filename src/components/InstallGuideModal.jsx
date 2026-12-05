@@ -28,6 +28,7 @@ import { EXIT, SURFACE } from "@/components/motion/springs";
  */
 
 import { useEffect, useState, useCallback } from "react";
+import { useTourState } from "@/lib/tour/state";
 
 const SEEN_KEY = "haven_install_guide_seen";
 
@@ -108,6 +109,8 @@ export default function InstallGuideModal() {
   const [open, setOpen] = useState(false);
   const [lang, setLang] = useState("ar");
   const [tab, setTab] = useState("apple"); // "apple" | "android"
+  // The app tour runs over the whole page: the guide waits for it to end.
+  const tour = useTourState();
 
   useEffect(() => {
     // Language from the <html lang> the boot script set (default "ar").
@@ -158,7 +161,7 @@ export default function InstallGuideModal() {
   const steps = tab === "apple" ? c.apple : c.android;
 
   return createPortal(
-    <PopoverPanel open={open} fadeOnly className="haven-install-backdrop" style={S.backdrop} onClick={close} dir={c.dir} role="dialog" aria-modal="true" aria-label={c.title}>
+    <PopoverPanel open={open && !tour.active} fadeOnly className="haven-install-backdrop" style={S.backdrop} onClick={close} dir={c.dir} role="dialog" aria-modal="true" aria-label={c.title}>
       <motion.div initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 5, transition: EXIT }} transition={SURFACE} className="haven-install-card" style={{ ...S.card, animation: "none" }} onClick={(e) => e.stopPropagation()}>
         {/* header: app icon + title */}
         <div style={S.head}>
